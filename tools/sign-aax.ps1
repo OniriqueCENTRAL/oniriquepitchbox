@@ -1,10 +1,10 @@
 ﻿# Signs the built AAX with PACE's wraptool, so Pro Tools (release builds) loads it.
 # Needs: PACE Eden tools installed (wraptool.exe), the iLok holding the Eden licence plugged in,
-# the PACE developer account, the plugin's WCGUID (from PACE), and a code-signing certificate
+# the PACE developer account, the plugin's WCGUID (from PACE). And a code-signing certificate
 # in the Windows store or on its USB token (its SHA1 thumbprint = SignId), or a .pfx file (-KeyFile).
 #   powershell -File tools\sign-aax.ps1 -WcGuid XXXXXXXX-... [-Account onirique] [-SignId <thumbprint> | -KeyFile cert.pfx]
-# Account and SignId can also come from $env:PACE_ACCOUNT / $env:PACE_SIGNID. The password is
-# asked each time, never stored.
+# On Windows wraptool always needs that certificate (checked 2026-12-15), the iLok alone is not enough. Account and
+# SignId can also come from $env:PACE_ACCOUNT / $env:PACE_SIGNID. wraptool keeps the PACE password in its own keychain after the first run.
 param(
     [Parameter(Mandatory)] [string] $WcGuid,
     [string] $Account = $env:PACE_ACCOUNT,
@@ -25,7 +25,8 @@ if (-not $SignId -and -not $KeyFile) { throw "Certificat manquant : -SignId <emp
 if (-not (Test-Path $Plugin)) { throw "Plugin introuvable : $Plugin (lance d'abord le build AAX)." }
 
 $plugin = (Resolve-Path $Plugin).Path
-$password = [Net.NetworkCredential]::new('', (Read-Host "Mot de passe PACE ($Account)" -AsSecureString)).Password
+$typed = [Net.NetworkCredential]::new('', (Read-Host "Mot de passe PACE ($Account), Entrée s'il est déjà enregistré" -AsSecureString)).Password
+$password = if ($typed) { @('--password', $typed) } else { @() }
 
 if ($KeyFile) {
     $keyPassword = [Net.NetworkCredential]::new('', (Read-Host "Mot de passe du certificat" -AsSecureString)).Password
@@ -34,6 +35,6 @@ if ($KeyFile) {
     $cert = @('--signid', $SignId)
 }
 
-& $wraptool sign --verbose --account $Account --password $password --wcguid $WcGuid @cert --in $plugin --out $plugin
+& $wraptool sign --verbose --account $Account @password --wcguid $WcGuid @cert --in $plugin --out $plugin
 if ($LASTEXITCODE -ne 0) { throw "wraptool a échoué (code $LASTEXITCODE)." }
 & $wraptool verify --verbose --in $plugin
