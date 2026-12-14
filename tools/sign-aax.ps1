@@ -1,4 +1,4 @@
-# Signs the built AAX with PACE's wraptool, so Pro Tools (release builds) loads it.
+﻿# Signs the built AAX with PACE's wraptool, so Pro Tools (release builds) loads it.
 # Needs: PACE Eden tools installed (wraptool.exe), the iLok holding the Eden licence plugged in,
 # the PACE developer account, the plugin's WCGUID (from PACE), and a code-signing certificate
 # in the Windows store (its SHA1 thumbprint = SignId).
