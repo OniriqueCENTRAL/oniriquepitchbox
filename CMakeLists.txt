@@ -68,7 +68,8 @@ endif()
 
 # ---------------------------------------------------------------------------
 # The plugin.
-set(PITCHBOX_FORMATS VST3)
+# AAX for Pro Tools: built unsigned, then signed with PACE's wraptool (tools/sign-aax.ps1).
+set(PITCHBOX_FORMATS VST3 AAX)
 
 if(APPLE)
     list(APPEND PITCHBOX_FORMATS AU)
