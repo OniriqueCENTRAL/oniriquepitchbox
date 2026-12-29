@@ -36,6 +36,9 @@ public:
         Quand l'état change (activation, fin d'essai), la pastille demande au plugin de ranger à nouveau son interface. */
     int pillWidth() const;
 
+    /** Ouvre la page de la licence (le menu du plugin, quand la pastille ne se montre pas). */
+    void openPage();
+
     void paint (juce::Graphics&) override;
     void resized() override;
     bool hitTest (int x, int y) override;

@@ -39,6 +39,11 @@ struct Analysis
     std::vector<Note>    notes;
     ScaleEstimate        key;
 
+    /** The loudest sample of each stretch of kEnvelopeHop samples, 0 to 1:
+        the outline of the take, drawn inside its notes. */
+    static constexpr int kEnvelopeHop = 256;
+    std::vector<float>   envelope;
+
     /** Source context the renderer must have either side of a block. */
     int64_t paddingFor (float formantRatio) const noexcept
     {

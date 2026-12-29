@@ -147,6 +147,9 @@ struct Director final : juce::Timer
                 if (++step == 6 && dragWithModulation)
                     dragNote();
 
+                if (step == 6 && chooseNote)
+                    pickNote();
+
                 if (step > 12)
                     finish();
                 break;
@@ -168,10 +171,27 @@ struct Director final : juce::Timer
         return nullptr;
     }
 
+    /** Clicks the fourth note, which brings its card up. */
+    void pickNote()
+    {
+        auto* grid = find<onirique::NoteGrid> (*editor);
+
+        if (grid == nullptr)
+            return;
+
+        const auto at = grid->getNoteBounds (3).getCentre();
+        const auto now = juce::Time::getCurrentTime();
+        const juce::MouseEvent event (juce::Desktop::getInstance().getMainMouseSource(), at,
+                                      juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                      grid, grid, now, at, now, 1, false);
+        grid->mouseDown (event);
+        grid->mouseUp (event);
+    }
+
     /** Picks the modulation tool as a click would, and drags the fourth note up. */
     void dragNote()
     {
-        auto* button = find<onirique::nuit::Segment> (*editor, [] (onirique::nuit::Segment& b) { return b.getButtonText() == "MODULATION"; });
+        auto* button = find<onirique::nuit::Segment> (*editor, [] (onirique::nuit::Segment& b) { return b.getButtonText() == "Modulation"; });
         auto* grid = find<onirique::NoteGrid> (*editor);
 
         if (button == nullptr || grid == nullptr || button->onClick == nullptr)
@@ -218,7 +238,7 @@ struct Director final : juce::Timer
     std::unique_ptr<juce::AudioProcessorEditor> editor;
     std::vector<float> take;
     int step = 0, waited = 0;
-    bool dragWithModulation = false;
+    bool dragWithModulation = false, chooseNote = false;
     bool done = false;
 };
 }
@@ -338,12 +358,14 @@ int main (int argc, char** argv)
     if (juce::String (argv[1]) == "--menu")
         return argc > 2 && writeMenu (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String (argv[2]))) ? 0 : 1;
 
-    if (juce::String (argv[1]) == "--modulation" && argc > 2)
+    if ((juce::String (argv[1]) == "--modulation" || juce::String (argv[1]) == "--selected") && argc > 2)
     {
         const auto out = juce::File::getCurrentWorkingDirectory().getChildFile (juce::String (argv[2]));
 
         {
-            Director director (out, 1160, 760, true);
+            const auto modulation = juce::String (argv[1]) == "--modulation";
+            Director director (out, 1200, 736, modulation);
+            director.chooseNote = ! modulation;
             runUntilDone (director);
         }
 

@@ -1,8 +1,9 @@
 #pragma once
+#include "../../License/OniriqueTheme.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-#include "License/LicenseTheme.h"
+#include "../../License/LicenseTheme.h"
 #include "OniriquePresets.h"
 
 //==============================================================================
@@ -20,7 +21,12 @@
 //      constructeur : addAndMakeVisible (bar), avant la pastille de licence ;
 //      resized()    : bar.setPillWidth (licenseOverlay->pillWidth()); bar.place (scale, getLocalBounds());
 //                     licenseOverlay->fit (getLocalBounds(), scale, bar.getPillArea(), Justification::centredRight);
+//      bar.setBrand (largeur, dessin) : le titre du plugin (son logo, son nom) à la place de « ONIRIQUE » + nom.
+//      bar.setWithoutBrand() : sans marque (le nom est déjà sur la façade) ; étroite, la barre tient sur une rangée.
+//      bar.setWithoutZoom() : dans une application (pas un plugin), le menu ⋯ ne propose pas la taille de la fenêtre.
 //==============================================================================
+#include "OniriqueSobre.h"
+
 namespace onirique::nuit
 {
 
@@ -28,10 +34,14 @@ using namespace juce;
 
 namespace colours
 {
-    inline const Colour bar { 0xff120a0c }, card { 0xff1a0c0f }, ember { 0xffe23444 }, emberLit { 0xffff5a68 },
-                        starLit { 0xffff8d97 }, mist { 0xfff6eeee }, chip { 0xffd9c3c6 }, haze { 0xffa88f92 },
-                        rose { 0xffffd2d6 }, bone { 0xffffecee }, brandName { 0xffc9afb3 },
-                        litTop { 0xff5a0d17 }, litBottom { 0xff33060b };
+    inline const Colour bar { 0xff120a0c }, card { 0xff121012 }, mist { 0xfff3eeee }, chip { 0xffcfc5c7 }, haze { 0xffa89fa1 },
+                        rose { 0xffffd2d6 }, bone { 0xffffecee }, brandName { 0xffc9afb3 };
+    // l'accent : la couleur de l'interface (OniriqueTheme.h)
+    inline const Colour& ember = onirique::look::emberBar;
+    inline const Colour& emberLit = onirique::look::emberLit;
+    inline const Colour& starLit = onirique::look::emberPink;
+    inline const Colour& litTop = onirique::look::litTop;
+    inline const Colour& litBottom = onirique::look::litBottom;
 }
 
 using Fonts = license::theme::Fonts;
@@ -50,22 +60,22 @@ inline Path star (Point<float> c, float r)
     return p;
 }
 
-/** Le cadre où des segments sont rangés : noir à 45 %, filet rose ; braise quand ce qu'il ouvre est ouvert. */
-inline void drawWell (Graphics& g, Rectangle<float> r, float radius = 9.0f, bool open = false)
+/** Le cadre où des segments sont rangés : neutre ; son filet prend la couleur quand ce qu'il ouvre est ouvert. */
+inline void drawWell (Graphics& g, Rectangle<float> r, float radius = 8.0f, bool open = false)
 {
-    g.setColour (Colours::black.withAlpha (0.45f));
-    g.fillRoundedRectangle (r, radius);
-    g.setColour (open ? colours::ember.withAlpha (0.6f) : colours::rose.withAlpha (0.14f));
-    g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.0f);
+    sobre::box (g, r, false, radius);
+
+    if (open)
+    {
+        g.setColour (sobre::accent());
+        g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.0f);
+    }
 }
 
-/** Ce qui est allumé : un dégradé rouge sombre et un filet braise vive. */
+/** Ce qui est allumé : un aplat de la couleur de l'interface et son filet. */
 inline void drawLit (Graphics& g, Rectangle<float> r, float radius)
 {
-    g.setGradientFill (ColourGradient (colours::litTop, 0.0f, r.getY(), colours::litBottom, 0.0f, r.getBottom(), false));
-    g.fillRoundedRectangle (r, radius);
-    g.setColour (colours::emberLit.withAlpha (0.75f));
-    g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.0f);
+    sobre::litBox (g, r, radius);
 }
 
 /** Le voyant : l'étoile, allumée avec sa lueur, ou éteinte. */
@@ -85,10 +95,11 @@ inline void drawLed (Graphics& g, Point<float> c, float r, bool on)
     g.fillPath (star (c, r));
 }
 
-/** Une petite étiquette en capitales espacées, et le filet qui la prolonge. */
+/** Une petite étiquette, et le filet qui la prolonge. */
 inline void drawHeading (Graphics& g, const license::theme::FontSet& fonts, const String& text, Rectangle<float> area, bool rule = true)
 {
-    const auto font = fonts.monoFont (9.5f, 0.16f);
+    ignoreUnused (fonts);
+    const auto font = sobre::text (12.0f);
     g.setColour (colours::haze);
     g.setFont (font);
     g.drawText (text, area, Justification::centredLeft, false);
@@ -197,21 +208,19 @@ public:
 };
 
 //==============================================================================
-/** Un segment, rangé dans un cadre avec ses voisins : des capitales espacées, et l'étoile qui s'allume. */
+/** Un segment, rangé dans un cadre avec ses voisins. */
 class Segment : public Button
 {
 public:
-    explicit Segment (const String& text = {}, bool withLed = false, bool monoText = false)
-        : Button (text), led (withLed), mono (monoText) {}
+    explicit Segment (const String& text = {}) : Button (text) {}
 
     /** Une action qui attend d'être confirmée (DELETE devenu SURE ?). */
     void setArmed (bool shouldBeArmed)   { if (armed != shouldBeArmed) { armed = shouldBeArmed; repaint(); } }
     bool isArmed() const                 { return armed; }
-    void setMonoText (bool shouldBeMono) { mono = shouldBeMono; }
 
     int preferredWidth() const
     {
-        return roundToInt (GlyphArrangement::getStringWidth (font(), getButtonText())) + 22 + (led ? 15 : 0);
+        return roundToInt (GlyphArrangement::getStringWidth (font(), getButtonText())) + 26;
     }
 
     void paintButton (Graphics& g, bool over, bool down) override
@@ -228,7 +237,7 @@ public:
         }
         else if (on)
         {
-            drawLit (g, r, 7.0f);
+            drawLit (g, r, getHeight() >= 30 ? 8.0f : 6.0f);
         }
         else if ((over || down) && isEnabled())
         {
@@ -236,13 +245,7 @@ public:
             g.fillRoundedRectangle (r, 7.0f);
         }
 
-        auto label = r;
-
-        if (led)
-        {
-            drawLed (g, { r.getX() + 13.0f, r.getCentreY() }, 4.5f, on);
-            label.removeFromLeft (17.0f);
-        }
+        const auto label = r;
 
         const auto colour = on || armed ? Colours::white : over && isEnabled() ? colours::mist : colours::haze;
         g.setColour (colour.withMultipliedAlpha (isEnabled() ? 1.0f : 0.4f));
@@ -251,10 +254,9 @@ public:
     }
 
 private:
-    Font font() const   { return mono ? fonts->monoBoldFont (10.0f) : fonts->bodyFont (10.0f, 0.14f); }
+    Font font() const   { return sobre::text (12.0f); }
 
-    Fonts fonts;
-    bool led, mono, armed = false;
+    bool armed = false;
 };
 
 /** Un bouton fait d'une icône : seul, il a son cadre (⋯, fermer) ; dans un cadre, juste l'icône (‹ ›). */
@@ -289,8 +291,6 @@ public:
 
         if (lit)
         {
-            g.setColour (colours::ember.withAlpha (0.35f));
-            g.fillPath (star (r.getCentre(), 11.0f));
             drawIcon (g, icon, r, colours::starLit);
             return;
         }
@@ -314,7 +314,7 @@ public:
 
     int preferredWidth() const
     {
-        return roundToInt (GlyphArrangement::getStringWidth (fonts->bodyFont (11.5f), getButtonText())) + 22 + (withStar ? 16 : 0);
+        return roundToInt (GlyphArrangement::getStringWidth (sobre::text (11.5f), getButtonText())) + 22 + (withStar ? 16 : 0);
     }
 
     void paintButton (Graphics& g, bool over, bool) override
@@ -352,7 +352,7 @@ public:
         }
 
         g.setColour (on || over ? Colours::white : colours::chip);
-        g.setFont (fonts->bodyFont (11.5f));
+        g.setFont (sobre::text (11.5f));
         g.drawText (getButtonText(), label, Justification::centredLeft, false);
     }
 
@@ -361,11 +361,11 @@ private:
     bool withStar;
 };
 
-/** Une ligne du menu : son icône, son texte, teintée de braise sous le pointeur. */
+/** Une ligne du menu. */
 class MenuItem : public Button
 {
 public:
-    MenuItem (const String& text, Icon i) : Button (text), icon (i) {}
+    explicit MenuItem (const String& text) : Button (text) {}
 
     void paintButton (Graphics& g, bool over, bool) override
     {
@@ -374,20 +374,16 @@ public:
 
         if (hot)
         {
-            g.setColour (colours::ember.withAlpha (0.14f));
+            g.setColour (Colour (0xff231f22));
             g.fillRoundedRectangle (r, 8.0f);
         }
 
         const auto alpha = isEnabled() ? 1.0f : 0.35f;
-        drawIcon (g, icon, r.withWidth (34.0f), (hot ? colours::emberLit : colours::haze).withMultipliedAlpha (alpha));
         g.setColour ((hot ? Colours::white : colours::mist.withAlpha (0.88f)).withMultipliedAlpha (alpha));
-        g.setFont (fonts->bodyFont (13.0f));
-        g.drawText (getButtonText(), r.withTrimmedLeft (36.0f).withTrimmedRight (10.0f), Justification::centredLeft, true);
+        g.setFont (sobre::text (13.0f));
+        g.drawText (getButtonText(), r.reduced (14.0f, 0.0f), Justification::centredLeft, true);
     }
 
-private:
-    Fonts fonts;
-    Icon icon;
 };
 
 /** Le nom du preset chargé, d'où il vient, et la flèche qui ouvre le navigateur. */
@@ -413,11 +409,11 @@ public:
         drawWell (g, r, 9.0f, open || over);
 
         r = r.reduced (13.0f, 0.0f).withTrimmedRight (-3.0f);
-        drawIcon (g, open ? Icon::chevronUp : Icon::chevronDown, r.removeFromRight (12.0f), open ? colours::emberLit : colours::ember);
+        drawIcon (g, open ? Icon::chevronUp : Icon::chevronDown, r.removeFromRight (12.0f), open ? colours::mist : colours::haze);
 
         if (source.isNotEmpty())
         {
-            const auto font = fonts->monoFont (9.0f, 0.14f);
+            const auto font = sobre::text (11.5f);
             const auto width = GlyphArrangement::getStringWidth (font, source);
             g.setColour (colours::haze);
             g.setFont (font);
@@ -425,7 +421,7 @@ public:
         }
 
         g.setColour (colours::mist);
-        g.setFont (fonts->bodyFont (12.5f));
+        g.setFont (sobre::text (12.5f));
         g.drawText (name, r, Justification::centredLeft, true);
     }
 
@@ -451,14 +447,14 @@ public:
         addAndMakeVisible (closeButton);
 
         search.setTextToShowWhenEmpty (String::fromUTF8 ("Find preset…"), colours::haze.withAlpha (0.8f));
-        search.setFont (fonts->bodyFont (13.0f));
+        search.setFont (sobre::text (13.0f));
         search.setIndents (0, 8);
         search.onTextChange = [this] { rebuild(); };
         search.onEscapeKey = [this] { close (false); };
         search.onReturnKey = [this] { close (true); };
         addAndMakeVisible (search);
 
-        const char* sourceNames[] = { "ALL", "FACTORY", "USER" };
+        const char* sourceNames[] = { "All", "Factory", "User" };
 
         for (int i = 0; i < 3; ++i)
         {
@@ -497,7 +493,7 @@ public:
             if (! deleteButton.isArmed())
             {
                 deleteButton.setArmed (true);
-                deleteButton.setButtonText ("SURE ?");
+                deleteButton.setButtonText ("Sure?");
                 SafePointer<Browser> safe (this);
                 Timer::callAfterDelay (3000, [safe] { if (safe != nullptr) safe->disarm(); });
                 return;
@@ -516,7 +512,7 @@ public:
         for (auto* button : { &deleteButton, &renameButton, &saveButton })
             addAndMakeVisible (button);
 
-        nameEditor.setFont (fonts->displayFont (13.0f));
+        nameEditor.setFont (sobre::text (15.0f));
         nameEditor.setTextToShowWhenEmpty (String::fromUTF8 ("Preset name…"), colours::haze.withAlpha (0.8f));
         nameEditor.setIndents (0, 4);
         nameEditor.onReturnKey = [this] { finishNaming (true); };
@@ -589,7 +585,7 @@ public:
         if (bank.source != PresetBank::userOnly)
         {
             if (bank.source == PresetBank::anySource)
-                list.entries.push_back ({ "FACTORY", List::heading });
+                list.entries.push_back ({ "Factory", List::heading });
 
             for (const auto& name : stock)
                 list.entries.push_back ({ name, List::preset });
@@ -598,13 +594,13 @@ public:
         if (bank.source != PresetBank::stockOnly)
         {
             if (bank.source == PresetBank::anySource)
-                list.entries.push_back ({ "USER", List::heading });
+                list.entries.push_back ({ "User", List::heading });
 
             for (const auto& name : mine)
                 list.entries.push_back ({ name, List::preset });
 
             if (mine.isEmpty() && bank.getUserNames().isEmpty())
-                list.entries.push_back ({ String::fromUTF8 ("Rien ici pour l'instant : SAVE range tes réglages."), List::hint });
+                list.entries.push_back ({ String::fromUTF8 ("Save range tes réglages ici."), List::hint });
         }
 
         layoutList();
@@ -621,20 +617,16 @@ public:
 
         // Le titre, et combien de presets la liste montre.
         const auto t = titleArea.toFloat();
-        g.setColour (colours::ember.withAlpha (0.4f));
-        g.fillPath (star ({ t.getX() + 6.0f, t.getCentreY() }, 9.0f));
-        g.setColour (colours::mist);
-        g.fillPath (star ({ t.getX() + 6.0f, t.getCentreY() }, 6.0f));
-        const auto titleFont = fonts->displayFont (12.0f, 0.06f);
-        const auto titleWidth = GlyphArrangement::getStringWidth (titleFont, "PRESETS");
+        const auto titleFont = sobre::text (15.0f);
+        const auto titleWidth = GlyphArrangement::getStringWidth (titleFont, "Presets");
         g.setColour (Colours::white);
         g.setFont (titleFont);
-        g.drawText ("PRESETS", t.withTrimmedLeft (21.0f), Justification::centredLeft, false);
+        g.drawText ("Presets", t, Justification::centredLeft, false);
 
         const auto countText = String (count);
-        const auto countFont = fonts->monoFont (9.5f);
+        const auto countFont = sobre::mono (11.0f);
         const auto countBox = Rectangle<float> (GlyphArrangement::getStringWidth (countFont, countText) + 14.0f, 17.0f)
-                                  .withPosition (t.getX() + 21.0f + titleWidth + 9.0f, t.getCentreY() - 8.5f);
+                                  .withPosition (t.getX() + titleWidth + 9.0f, t.getCentreY() - 8.5f);
         g.setColour (colours::rose.withAlpha (0.07f));
         g.fillRoundedRectangle (countBox, 6.0f);
         g.setColour (colours::haze);
@@ -648,7 +640,7 @@ public:
         g.drawLine (lens.x + 2.4f, lens.y + 2.4f, lens.x + 5.0f, lens.y + 5.0f, 1.6f);
 
         drawWell (g, sourceWell.toFloat());
-        drawHeading (g, *fonts, "TAGS", tagsHeading.toFloat(), false);
+        drawHeading (g, *fonts, "Tags", tagsHeading.toFloat(), false);
 
         // Le preset chargé : d'où il vient, son nom, et ce qu'on peut en faire.
         const auto c = currentArea.toFloat();
@@ -658,15 +650,15 @@ public:
         g.drawRoundedRectangle (c.reduced (0.5f), 10.0f, 1.0f);
 
         const auto current = bank.getCurrentName();
-        const auto origin = bank.isStock (current) ? "FACTORY" : bank.isUser (current) ? "USER" : "";
+        const auto origin = bank.isStock (current) ? "Factory" : bank.isUser (current) ? "User" : "";
         g.setColour (colours::haze);
-        g.setFont (fonts->monoFont (9.0f, 0.16f));
+        g.setFont (sobre::text (11.5f));
         g.drawText (origin, originArea.toFloat(), Justification::centredLeft, false);
 
         if (! nameEditor.isVisible())
         {
             g.setColour (Colours::white);
-            g.setFont (fonts->displayFont (13.0f));
+            g.setFont (sobre::text (15.0f));
             g.drawText (current, nameArea.toFloat(), Justification::centredLeft, true);
         }
 
@@ -819,8 +811,8 @@ private:
                 if (e.kind == hint)
                 {
                     g.setColour (colours::haze);
-                    g.setFont (fonts->bodyFont (12.0f));
-                    g.drawText (e.text, r.withTrimmedLeft (28.0f), Justification::centredLeft, true);
+                    g.setFont (sobre::text (12.0f));
+                    g.drawText (e.text, r.withTrimmedLeft (12.0f), Justification::centredLeft, true);
                     continue;
                 }
 
@@ -828,11 +820,8 @@ private:
 
                 if (chosen)
                 {
-                    g.setColour (colours::ember.withAlpha (0.16f));
-                    g.fillRoundedRectangle (r, 8.0f);
-                    g.setColour (colours::emberLit.withAlpha (0.55f));
-                    g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
-                    drawLed (g, { r.getX() + 14.0f, r.getCentreY() }, 5.0f, true);
+                    sobre::litBox (g, r);
+
                 }
                 else if (i == hovered)
                 {
@@ -840,7 +829,7 @@ private:
                     g.fillRoundedRectangle (r, 8.0f);
                 }
 
-                auto text = r.withTrimmedLeft (28.0f).withTrimmedRight (10.0f);
+                auto text = r.withTrimmedLeft (12.0f).withTrimmedRight (10.0f);
 
                 if (browser.bank.isFavourite (e.text))
                 {
@@ -850,7 +839,7 @@ private:
                 }
 
                 g.setColour (chosen || i == hovered ? Colours::white : colours::mist.withAlpha (0.86f));
-                g.setFont (fonts->bodyFont (13.0f));
+                g.setFont (sobre::text (13.0f));
                 g.drawText (e.text, text, Justification::centredLeft, true);
             }
         }
@@ -917,7 +906,7 @@ private:
     void disarm()
     {
         deleteButton.setArmed (false);
-        deleteButton.setButtonText ("DELETE");
+        deleteButton.setButtonText ("Delete");
     }
 
     void beginNaming (bool renaming)
@@ -962,7 +951,7 @@ private:
     Segment sources[3];
     OwnedArray<Chip> chips;
     IconButton favouriteButton { Icon::starOutline, false };
-    Segment deleteButton { "DELETE" }, renameButton { "RENAME" }, saveButton { "SAVE" };
+    Segment deleteButton { "Delete" }, renameButton { "Rename" }, saveButton { "Save" };
     TextEditor nameEditor;
     Viewport viewport;
     List list { *this };
@@ -976,6 +965,61 @@ private:
     String beforeName;
 
     JUCE_DECLARE_NON_COPYABLE (Browser)
+};
+
+//==============================================================================
+/** La couleur de l'interface : une pastille par teinte (OniriqueTheme.h) ; la choisie a un anneau blanc. */
+class Swatches final : public Component
+{
+public:
+    Swatches() { setMouseCursor (MouseCursor::PointingHandCursor); }
+    std::function<void()> onChange;
+
+    void paint (Graphics& g) override
+    {
+        const auto cur = onirique::look::ember.getARGB() | 0xff000000u;
+
+        for (int i = 0; i < onirique::look::numSwatches; ++i)
+        {
+            const auto r = dot (i);
+            const auto chosen = (onirique::look::swatches[i].argb | 0xff000000u) == cur;
+            g.setColour (Colour (onirique::look::swatches[i].argb));
+            g.fillEllipse (r);
+
+            if (chosen || i == hover)
+            {
+                g.setColour (Colours::white.withAlpha (chosen ? 1.0f : 0.35f));
+                g.drawEllipse (r.expanded (4.0f), 2.0f);
+            }
+
+            sobre::write (g, onirique::look::swatches[i].name, r.getCentreX(), r.getBottom() + 17.0f, sobre::text (11.0f),
+                          chosen ? sobre::ink : sobre::dim);
+        }
+    }
+    void mouseMove (const MouseEvent& e) override { const int h = at (e.position); if (h != hover) { hover = h; repaint(); } }
+    void mouseExit (const MouseEvent&) override { hover = -1; repaint(); }
+    void mouseDown (const MouseEvent& e) override
+    {
+        const int i = at (e.position);
+        if (i < 0) return;
+        onirique::look::choose (onirique::look::swatches[i].argb);
+        repaint();
+        if (onChange) onChange();
+    }
+
+private:
+    Rectangle<float> dot (int i) const
+    {
+        const auto columns = onirique::look::numSwatches / 2;
+        const auto w = (float) getWidth() / (float) columns;
+        return Rectangle<float> (20.0f, 20.0f).withCentre ({ w * ((float) (i % columns) + 0.5f), 16.0f + 48.0f * (float) (i / columns) });
+    }
+    int at (Point<float> p) const
+    {
+        for (int i = 0; i < onirique::look::numSwatches; ++i) if (dot (i).expanded (12.0f, 8.0f).withTrimmedBottom (-10.0f).contains (p)) return i;
+        return -1;
+    }
+    int hover = -1;
 };
 
 //==============================================================================
@@ -1015,20 +1059,27 @@ public:
         copySettings.setVisible (clipboard);
         pasteSettings.setVisible (clipboard);
 
+        licence.onClick = [this] { done(); if (onLicence) onLicence(); };
+        addAndMakeVisible (licence);
+
+        addAndMakeVisible (swatches);
+        swatches.onChange = [this] { if (onTheme) onTheme(); };
+
         for (int i = 0; i < kNumZooms; ++i)
         {
             zooms[i].setButtonText (String (kZooms[i]));
-            zooms[i].setMonoText (true);
             zooms[i].onClick = [this, i] { if (onZoom) onZoom ((float) kZooms[i] / 100.0f); refresh(); };
             addAndMakeVisible (zooms[i]);
         }
     }
 
     std::function<void()> onDone;
+    std::function<void()> onLicence;             // ouvre la page de la licence
     std::function<void (float)> onZoom;          // la fenêtre à cette part de sa taille par défaut
     std::function<float()> getZoom;              // où elle en est
     std::function<bool (float)> fitsOnScreen;    // une taille plus grande que l'écran n'est pas proposée
     std::function<Point<int>()> getPixels;       // sa taille, en pixels
+    std::function<void()> onTheme;                // une autre couleur d'interface : la fenêtre se redessine
 
     void refresh()
     {
@@ -1046,7 +1097,19 @@ public:
         repaint();
     }
 
-    int idealHeight() const   { return 6 + (clipboard ? 5 : 3) * 33 + 11 + 70 + 6; }
+    int idealHeight() const   { return 6 + (clipboard ? 6 : 4) * 33 + (withZoom ? 11 + 70 : 0) + 11 + 130 + 6; }
+
+    /** Sans la taille de la fenêtre (une application, qui a la sienne). */
+    void setZoomVisible (bool shouldShow)
+    {
+        withZoom = shouldShow;
+
+        for (auto& zoom : zooms)
+            zoom.setVisible (withZoom);
+
+        resized();
+        repaint();
+    }
 
     void paint (Graphics& g) override
     {
@@ -1056,16 +1119,27 @@ public:
         g.setColour (colours::rose.withAlpha (0.14f));
         g.drawRoundedRectangle (r.reduced (0.5f), 14.0f, 1.0f);
 
+        if (! withZoom)
+        {
+            drawHeading (g, *fonts, "Interface colour", colourHeading.toFloat(), false);
+            g.setColour (colours::rose.withAlpha (0.1f));
+            g.fillRect (separator2.toFloat());
+            return;
+        }
+
         g.setColour (colours::rose.withAlpha (0.1f));
         g.fillRect (separator.toFloat());
 
-        drawHeading (g, *fonts, "RESIZE", resizeHeading.toFloat(), false);
+        drawHeading (g, *fonts, "Window size", resizeHeading.toFloat(), false);
+        drawHeading (g, *fonts, "Interface colour", colourHeading.toFloat(), false);
+        g.setColour (colours::rose.withAlpha (0.1f));
+        g.fillRect (separator2.toFloat());
 
         if (getPixels)
         {
             const auto p = getPixels();
-            g.setColour (colours::emberLit);
-            g.setFont (fonts->monoBoldFont (9.5f, 0.08f));
+            g.setColour (colours::haze);
+            g.setFont (sobre::mono (11.5f));
             g.drawText (String (p.x) + String::fromUTF8 (" × ") + String (p.y), resizeHeading.toFloat(), Justification::centredRight, false);
         }
 
@@ -1076,7 +1150,7 @@ public:
     {
         auto r = getLocalBounds().reduced (6);
 
-        for (auto* item : { &copySlot, &copySettings, &pasteSettings, &importPresets, &showFolder })
+        for (auto* item : { &copySlot, &copySettings, &pasteSettings, &importPresets, &showFolder, &licence })
             if (item->isVisible())
             {
                 item->setBounds (r.removeFromTop (32));
@@ -1098,6 +1172,14 @@ public:
             zooms[i].setBounds (inner.removeFromLeft (i < kNumZooms - 1 ? w : inner.getWidth()));
             inner.removeFromLeft (2);
         }
+
+        // la couleur de l'interface, sous la taille de la fenêtre
+        if (! withZoom) r = getLocalBounds().reduced (6).withTrimmedTop (separator.getY() - 6);
+        separator2 = r.removeFromTop (11).withSizeKeepingCentre (r.getWidth() - 16, 1);
+        auto cb = r.removeFromTop (130).reduced (10, 6);
+        colourHeading = cb.removeFromTop (14);
+        cb.removeFromTop (6);
+        swatches.setBounds (cb);
     }
 
     void mouseDown (const MouseEvent&) override {}
@@ -1110,15 +1192,16 @@ private:
 
     PresetBank& bank;
     Fonts fonts;
-    bool clipboard;
+    bool clipboard, withZoom = true;
 
-    MenuItem copySlot { "Copy A to B", Icon::copy }, copySettings { "Copy Settings", Icon::copy },
-             pasteSettings { "Paste Settings", Icon::paste }, importPresets { String::fromUTF8 ("Import Presets…"), Icon::import },
-             showFolder { "Show Presets Folder", Icon::folder };
+    MenuItem copySlot { "Copy A to B" }, copySettings { "Copy settings" },
+             pasteSettings { "Paste settings" }, importPresets { String::fromUTF8 ("Import presets…") },
+             showFolder { "Show presets folder" }, licence { "Licence" };
     Segment zooms[kNumZooms];
     std::unique_ptr<FileChooser> chooser;
 
-    Rectangle<int> separator, resizeHeading, zoomWell;
+    Rectangle<int> separator, resizeHeading, zoomWell, separator2, colourHeading;
+    Swatches swatches;
 
     JUCE_DECLARE_NON_COPYABLE (Menu)
 };
@@ -1183,6 +1266,7 @@ public:
         browser.onClose = [this] { panelsChanged(); };
         menu.onDone = [this] { closePanels(); };
         menu.onZoom = [this] (float zoom) { setZoom (zoom); };
+        menu.onTheme = [this] { repaint(); if (onThemeChanged) onThemeChanged(); };
         menu.getZoom = [this] { auto* e = editor(); return e != nullptr ? (float) e->getWidth() / (float) defaultWidth : 1.0f; };
         menu.getPixels = [this] { auto* e = editor(); return e != nullptr ? Point<int> (e->getWidth(), e->getHeight()) : Point<int>(); };
         menu.fitsOnScreen = [this] (float zoom)
@@ -1207,21 +1291,53 @@ public:
     }
 
     /** La hauteur de la barre, en points, au-dessus d'une façade de cette largeur. */
-    static int heightFor (int unitsWidth)   { return unitsWidth < 700 ? 84 : 50; }
+    static int heightFor (int unitsWidth)   { return unitsWidth < 700 ? 84 : 52; }
 
     void setPillWidth (int w)   { if (pillWidth != w) { pillWidth = w; resized(); } }
-
-    /** Pour une fenêtre qui s'élargit sans zoomer (PitchBox) : la barre suit sa largeur, en points.
-        À appeler avant place() ; l'agencement étroit reste celui choisi à la construction. */
-    void setUnitsWidth (int w)   { width = w; }
 
     /** Où va la pastille de licence, en points. */
     Rectangle<int> getPillArea() const   { return pillArea; }
 
+    /** Le titre du plugin à la place de la marque « ONIRIQUE » + nom : sa largeur en points, et ce qui le dessine
+        (en points, dans la zone de la marque ; il peut déborder en hauteur sur toute la barre). */
+    void setBrand (int widthInPoints, std::function<void (Graphics&, Rectangle<float>)> painter)
+    {
+        customBrandWidth = widthInPoints;
+        brandPainter = std::move (painter);
+        resized();
+    }
+
+    /** La zone de la marque, en points (pour la redessiner seule quand elle s'anime). */
+    Rectangle<int> getBrandArea() const   { return brandArea; }
+
+    /** Sans marque ni titre (le plugin écrit déjà son nom ailleurs) : étroite, la barre tient alors sur une seule
+        rangée, ⋯ au bout. */
+    void setWithoutBrand()
+    {
+        noBrand = true;
+        resized();
+    }
+
+    /** « Licence » dans le menu ⋯ : l'éditeur ouvre la page d'activation. */
+    void setLicenceAction (std::function<void()> action)   { menu.onLicence = std::move (action); }
+
+    /** Une autre couleur d'interface vient d'être choisie dans le menu ⋯ : l'éditeur se redessine. */
+    std::function<void()> onThemeChanged;
+
+    /** Dans une application plutôt qu'un plugin : la fenêtre a sa propre taille, le menu ⋯ ne la propose pas. */
+    void setWithoutZoom()   { menu.setZoomVisible (false); layoutPanels(); }
+
+    /** La hauteur de cette barre, en points : celle de heightFor(), une seule rangée sans marque. */
+    int getBarHeight() const   { return twoRows() ? heightFor (width) : 52; }
+
     /** Dans resized() du plugin : la barre en haut à ce zoom, la feuille de ses panneaux sur toute la fenêtre. */
     void place (float scale, Rectangle<int> editorBounds)
     {
-        setBounds (0, 0, width, heightFor (width));
+        // Large, la barre prend toute la fenêtre : sa largeur en points suit celle de la fenêtre.
+        if (! compact)
+            width = roundToInt ((float) editorBounds.getWidth() / scale);
+
+        setBounds (0, 0, width, getBarHeight());
         setTransform (AffineTransform::scale (scale));
         sheet.setBounds (0, 0, width, roundToInt ((float) editorBounds.getHeight() / scale));
         sheet.setTransform (AffineTransform::scale (scale));
@@ -1249,50 +1365,36 @@ public:
     {
         const auto r = getLocalBounds().toFloat();
 
-        // Le noir de la barre, et la lueur rouge seulement derrière la marque.
-        g.setColour (colours::bar);
-        g.fillRect (r);
-        g.setGradientFill (ColourGradient (Colour (0x99780c1c), 110.0f, -20.0f, Colour (0x00780c1c), 430.0f, -20.0f, true));
-        g.fillRect (r);
-
-        g.setColour (colours::rose.withAlpha (0.1f));
-        g.fillRect (r.withTop (r.getBottom() - 1.0f));
-
-        // Le trait de lumière au pied.
-        const auto streak = Rectangle<float> (getWidth() * 0.45f, (float) getHeight() - 1.5f, jmin (260.0f, getWidth() * 0.3f), 2.0f);
-        ColourGradient light (colours::emberLit.withAlpha (0.0f), streak.getX(), 0.0f, colours::bone.withAlpha (0.0f), streak.getRight(), 0.0f, false);
-        light.addColour (0.6, colours::emberLit);
-        light.addColour (0.86, colours::bone);
-        g.setGradientFill (light);
-        g.fillRoundedRectangle (streak, 1.0f);
-        light.multiplyOpacity (0.3f);
-        g.setGradientFill (light);
-        g.fillRoundedRectangle (streak.expanded (0.0f, 3.0f), 3.0f);
-
+        sobre::barGround (g, r);
         paintBrand (g);
 
-        for (auto well : { navWell, inWell, slotWell })
+        for (auto well : { navWell, slotWell })
             drawWell (g, well.toFloat());
 
-        if (! compact)
-            drawWell (g, clipWell.toFloat());
+        for (auto* b : { &in, &copy, &paste })
+            if (b->isVisible() && ! b->getToggleState())
+                drawWell (g, b->getBounds().toFloat());
     }
 
     void resized() override
     {
-        constexpr int pad = 14, gap = 8, h = 30;
+        const int pad = compact ? 14 : 16, gap = compact ? 8 : 10, h = 30;
         const auto rowOf = [&] (int centre) { return Rectangle<int> (pad, centre - h / 2, width - 2 * pad, h); };
-        auto top = rowOf (compact ? 21 : 25);
-        auto row = compact ? rowOf (63) : top;
+        auto top = rowOf (twoRows() ? 21 : 26);
+        auto row = twoRows() ? rowOf (63) : top;
 
         // À droite de la première rangée : ⋯, et la place de la pastille.
-        more.setBounds (top.removeFromRight (h));
+        more.setBounds (top.removeFromRight (compact ? h : 36));
         top.removeFromRight (gap);
         pillArea = top.removeFromRight (pillWidth);
         brandArea = top.withWidth (brandWidth());
 
+        // Étroite et sans marque : une seule rangée, qui laisse le bout à ⋯ et à la pastille.
+        if (compact && ! twoRows())
+            row.removeFromRight (h + gap + pillWidth + (pillWidth > 0 ? gap : 0));
+
         if (! compact)
-            row.removeFromLeft (brandArea.getWidth() + 18);
+            row.removeFromLeft (brandArea.getWidth() + 20);
 
         auto group = [&] (Rectangle<int>& well, std::initializer_list<Component*> parts, std::initializer_list<int> widths)
         {
@@ -1313,22 +1415,33 @@ public:
             }
         };
 
-        group (navWell, { &previous, &next }, { 24, 24 });
+        group (navWell, { &previous, &next }, { 25, 25 });
 
-        // Le champ du preset prend ce que laissent les autres, 330 au plus.
-        const auto others = in.preferredWidth() + slotA.preferredWidth() + slotB.preferredWidth() + 4 + 6 + 2 * gap
-                            + (compact ? 0 : copy.preferredWidth() + paste.preferredWidth() + 6 + gap)
-                            + (compact ? 0 : pillWidth + h + 2 * gap);
-        const auto fieldWidth = jlimit (120, compact ? 1000 : 330, row.getWidth() - others);
-        field.setBounds (row.removeFromLeft (fieldWidth));
-        row.removeFromLeft (gap);
+        if (compact)
+        {
+            const auto others = in.preferredWidth() + slotA.preferredWidth() + slotB.preferredWidth() + 6 + 2 * gap;
+            field.setBounds (row.removeFromLeft (jlimit (120, 1000, row.getWidth() - others)));
+            row.removeFromLeft (gap);
+            in.setBounds (row.removeFromLeft (in.preferredWidth()));
+            row.removeFromLeft (gap);
+            group (slotWell, { &slotA, &slotB }, { slotA.preferredWidth(), slotB.preferredWidth() });
+            repaint();
+            return;
+        }
 
-        group (inWell, { &in }, { in.preferredWidth() });
-        group (slotWell, { &slotA, &slotB }, { slotA.preferredWidth(), slotB.preferredWidth() });
-
-        if (! compact)
-            group (clipWell, { &copy, &paste }, { copy.preferredWidth(), paste.preferredWidth() });
-
+        // Au large : ce qui agit sur le son se range à droite, le preset prend la place d'après la marque.
+        row.removeFromRight (36 + gap + pillWidth + (pillWidth > 0 ? gap : 0));
+        paste.setBounds (row.removeFromRight (58));
+        row.removeFromRight (4);
+        copy.setBounds (row.removeFromRight (54));
+        row.removeFromRight (12);
+        slotWell = row.removeFromRight (68);
+        slotA.setBounds (slotWell.withWidth (34).reduced (2));
+        slotB.setBounds (slotWell.withTrimmedLeft (34).reduced (2));
+        row.removeFromRight (gap);
+        in.setBounds (row.removeFromRight (44));
+        row.removeFromRight (gap);
+        field.setBounds (row.removeFromLeft (jlimit (120, 340, row.getWidth())));
         repaint();
     }
 
@@ -1377,7 +1490,7 @@ private:
 
     void layoutPanels()
     {
-        const auto barHeight = heightFor (width);
+        const auto barHeight = getBarHeight();
         const auto below = sheet.getLocalBounds().withTrimmedTop (barHeight).reduced (8);
 
         // Le navigateur part du champ du preset, aussi large qu'il le faut sans dépasser.
@@ -1403,55 +1516,69 @@ private:
         refresh();
     }
 
+    bool twoRows() const   { return compact && ! noBrand; }
+
     int brandWidth() const
     {
-        const auto size = compact ? 12.0f : 13.0f;
-        return roundToInt ((compact ? 26.0f : 30.0f) + 9.0f + GlyphArrangement::getStringWidth (fonts->displayFont (size, 0.06f), "ONIRIQUE")
-                           + 9.0f + GlyphArrangement::getStringWidth (fonts->bodyFont (size, 0.22f), product) + (compact ? 0.0f : 30.0f));
+        if (noBrand)
+            return 0;
+
+        if (brandPainter)
+            return customBrandWidth;
+
+        return roundToInt (42.0f + GlyphArrangement::getStringWidth (sobre::title (brandSize()), "ONIRIQUE") + 11.0f
+                           + GlyphArrangement::getStringWidth (sobre::text (brandSize(), 0.1f), product) + (compact ? 0.0f : 34.0f));
     }
 
     void paintBrand (Graphics& g)
     {
-        auto r = brandArea.toFloat();
-        const auto size = compact ? 12.0f : 13.0f;
-        const auto mark = compact ? 26.0f : 30.0f;
+        if (noBrand)
+            return;
 
+        if (brandPainter)
+        {
+            brandPainter (g, brandArea.toFloat());
+            return;
+        }
+
+        const auto r = brandArea.toFloat();
+        const auto baseline = r.getCentreY() + brandSize() * 0.36f;
+
+        // Le dessin de la marque, en clair : sa silhouette seule, lisible sur la couleur.
         if (sigil.isValid())
-            g.drawImage (sigil, r.removeFromLeft (mark).withSizeKeepingCentre (mark, mark), RectanglePlacement::centred);
-        else
-            drawLed (g, r.removeFromLeft (mark).getCentre(), 8.0f, true);
+        {
+            g.setColour (Colours::white.withAlpha (0.95f));
+            g.drawImage (sigil, r.withWidth (33.0f).withSizeKeepingCentre (33.0f, 30.0f), RectanglePlacement::centred, true);
+        }
 
-        r.removeFromLeft (9.0f);
-        const auto display = fonts->displayFont (size, 0.06f);
-        g.setColour (Colours::white);
-        g.setFont (display);
-        g.drawText ("ONIRIQUE", r, Justification::centredLeft, false);
-        r.removeFromLeft (GlyphArrangement::getStringWidth (display, "ONIRIQUE") + 9.0f);
-
-        const auto body = fonts->bodyFont (size, 0.22f);
-        g.setColour (colours::brandName);
-        g.setFont (body);
-        g.drawText (product, r, Justification::centredLeft, false);
+        const auto display = sobre::title (brandSize());
+        const auto body = sobre::text (brandSize(), 0.1f);
+        auto x = r.getX() + 42.0f;
+        sobre::write (g, "ONIRIQUE", x, baseline, display, Colours::white, Justification::left);
+        x += GlyphArrangement::getStringWidth (display, "ONIRIQUE") + 11.0f;
+        sobre::write (g, product, x, baseline, body, colours::brandName, Justification::left);
 
         if (compact)
             return;
 
         // Les petites étoiles de la marque.
-        const auto x = r.getX() + GlyphArrangement::getStringWidth (body, product) + 6.0f, y = r.getY();
-        g.setColour (colours::rose.withAlpha (0.75f));
-        g.fillPath (star ({ x + 6.5f, y + 4.0f }, 3.5f));
-        g.setColour (colours::bone);
-        g.fillPath (star ({ x + 17.0f, y + 13.0f }, 5.0f));
-        g.setColour (colours::rose.withAlpha (0.55f));
-        g.fillPath (star ({ x + 7.5f, y + 25.0f }, 2.5f));
+        x += GlyphArrangement::getStringWidth (body, product) + 14.0f;
+        const auto y = r.getCentreY();
+        g.setColour (sobre::data());
+        g.fillPath (star ({ x, y - 9.0f }, 3.8f));
+        g.fillPath (star ({ x + 1.0f, y + 11.0f }, 3.3f));
+        g.setColour (Colours::white);
+        g.fillPath (star ({ x + 10.0f, y + 1.0f }, 7.5f));
     }
+
+    float brandSize() const   { return compact ? 12.0f : 15.0f; }
 
     void timerCallback() override   { refresh(); }
 
     void refresh()
     {
         const auto name = bank.getCurrentName();
-        field.show (name, bank.isStock (name) ? "FACTORY" : bank.isUser (name) ? "USER" : "", browser.isVisible());
+        field.show (name, {}, browser.isVisible());
         more.setOpen (menu.isVisible());
 
         if (auto* bypass = state.getParameter ("bypass"))
@@ -1482,14 +1609,16 @@ private:
 
     IconButton previous { Icon::previous, false }, next { Icon::next, false }, more { Icon::dots, true };
     PresetField field;
-    Segment in { "IN", true }, slotA { "A", true }, slotB { "B", true }, copy { "COPY" }, paste { "PASTE" };
+    Segment in { "IN" }, slotA { "A" }, slotB { "B" }, copy { "Copy" }, paste { "Paste" };
 
     Sheet sheet;
     Browser browser;
     Menu menu;
 
-    Rectangle<int> brandArea, navWell, inWell, slotWell, clipWell, pillArea;
-    int pillWidth = 0, ticks = 0;
+    Rectangle<int> brandArea, navWell, slotWell, pillArea;
+    int pillWidth = 0, ticks = 0, customBrandWidth = 0;
+    bool noBrand = false;
+    std::function<void (Graphics&, Rectangle<float>)> brandPainter;
     String shownName;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Bar)

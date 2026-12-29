@@ -2,11 +2,10 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
-#include "../License/OniriqueThemeButton.h"
-#include "ui/OniriqueDA.h"
 
 #include "License/LicenseOverlay.h"
 #include "PluginProcessor.h"
+#include "ui/Controls.h"
 #include "ui/NoteGrid.h"
 #include "ui/OniriqueBar.h"
 #include "ui/Theme.h"
@@ -108,34 +107,46 @@ private:
     };
 
     std::vector<ToolChoice> tools;
-    Rectangle<int> toolWell, statusArea;
+    Rectangle<float> toolWell;
 
     ComboBox rootBox, scaleBox;
-    Slider amountSlider, transitionSlider, formantSlider;
-    Label amountLabel, transitionLabel, formantLabel;
-    Label amountValue, transitionValue, formantValue;
-    TextButton undoButton { "UNDO" }, redoButton { "REDO" }, resetButton { "RESET" };
+    Knob amountKnob { "Amount" }, transitionKnob { "Speed" }, formantKnob { "Formant" };
+    Slider &amountSlider = amountKnob.slider, &transitionSlider = transitionKnob.slider, &formantSlider = formantKnob.slider;
+    TextButton undoButton { "Undo" }, redoButton { "Redo" }, resetButton { "Reset" };
     std::vector<pb::EditState> undoStack, redoStack;
-    TextButton detectKeyButton { "DETECT KEY" };
-    TextButton transferButton { "TRANSFER" };
+    TextButton detectKeyButton { "Detect key" };
+    TextButton transferButton { "Transfer" };
 
     theme::TransportButton stopButton { theme::TransportButton::Kind::stop },
                            playButton { theme::TransportButton::Kind::play },
                            loopButton { theme::TransportButton::Kind::loop };
-    TextButton midiButton { "EXPORT MIDI" };
+    TextButton midiButton { "Export MIDI" };
     std::unique_ptr<FileChooser> fileChooser;
 
-    // What is selected, and how loud it is: the per-note controls that live in
-    // the strip above the grid rather than among the knobs.
-    Slider volumeSlider;
-    Label volumeLabel, volumeValue, inspector;
+    /** What is selected, and how it is set: a card that stands under the
+        chosen notes, and goes when nothing is chosen or while the grid is held.
 
-    /** Fine tuning of the selected notes: how many cents each sits above or
-        below its semitone. The semitones are taken when the selection or the
-        notes change, not on every step of the slider, so a note pushed to
-        +50 does not flip to the next semitone and run away. */
-    Slider centsSlider;
-    Label centsLabel, centsValue;
+        The cents are the fine tuning: how many each note sits above or below
+        its semitone. The semitones are taken when the selection or the notes
+        change, not on every step, so a note pushed to +50 does not flip to the
+        next semitone and run away. */
+    struct NoteCard final : Component
+    {
+        void paint (Graphics&) override;
+        void resized() override;
+
+        ValueField cents { "Cents" }, volume { "Volume" };
+        String text;
+    };
+
+    NoteCard card;
+    Slider &volumeSlider = card.volume, &centsSlider = card.cents;
+    void placeCard();
+
+    /** The drawing at the size of the window. Past a quarter larger, what the
+        window has to spare goes to the grid and not to the size of things. */
+    sobre::Sheet sheet();
+
     std::vector<float> centsBases;
     void takeCentsBases();
 
@@ -206,11 +217,7 @@ private:
     // Last, so that it is destroyed first and drawn over everything else.
     std::unique_ptr<license::Overlay> licenseOverlay;
 
-    onirique::look::ThemeButton themeButton;   // ⋯ : la couleur de l'interface
-
     int themeSeen = -1;
-
-    juce::Image daBackdrop;   // le fond de VOCALBOX, calculé une fois par taille
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PitchBoxEditor)
 };

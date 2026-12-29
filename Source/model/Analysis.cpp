@@ -2,6 +2,9 @@
 
 #include "../dsp/YinPitchTracker.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace pb
 {
 
@@ -60,6 +63,14 @@ Analysis::Ptr runAnalysis (const float* mono,
     // 3. Notes, then the key they imply.
     result->notes = detectNotes (result->track, params.notes);
     result->key   = estimateScale (pitchClassHistogram (result->notes));
+
+    result->envelope.assign ((size_t) ((numSamples + Analysis::kEnvelopeHop - 1) / Analysis::kEnvelopeHop), 0.0f);
+
+    for (int64_t i = 0; i < numSamples; ++i)
+    {
+        auto& peak = result->envelope[(size_t) (i / Analysis::kEnvelopeHop)];
+        peak = std::max (peak, std::abs (mono[i]));
+    }
 
     std::vector<int64_t> noteStarts;
     noteStarts.reserve (result->notes.size());

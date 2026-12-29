@@ -37,156 +37,73 @@ void OniriqueLookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int width
                                             float sliderPos, float startAngle, float endAngle,
                                             Slider& slider)
 {
-    // Room is kept under the dial for the two numbers at the ends of its arc.
-    const auto bounds = Rectangle<int> (x, y, width, height).toFloat().reduced (5.0f).withTrimmedBottom (9.0f);
-    const auto radius = jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
-    const auto centre = bounds.getCentre();
-
-    auto pointAt = [centre] (float a, float r)
-    {
-        return Point<float> (centre.x + r * std::sin (a), centre.y - r * std::cos (a));
-    };
-
-    // Bipolar controls fill outwards from the middle, so "no change" reads as
-    // an empty arc rather than as a half-full one.
-    const auto bipolar = slider.getMinimum() < 0.0 && slider.getMaximum() > 0.0;
-
-    // The ONIRIQUE knob, the same in every plugin of the brand (Source/ui/OniriqueKnob.h).
-    onirique::ui::drawKnob (g, bounds, sliderPos, startAngle, endAngle, ember, bipolar, slider.isMouseOverOrDragging());
-
-    // The range, written small at the two ends of the arc.
     const auto& properties = slider.getProperties();
+    const auto accent = properties.contains ("accent") ? Colour ((uint32) (int64) properties["accent"]) : sobre::accent();
 
-    if (properties.contains ("low") && properties.contains ("high"))
-    {
-        g.setColour (haze);
-        g.setFont (monoFont (9.0f));
+    // The ticks light up from where the control does nothing: the start of its
+    // course, or zero when it goes both ways.
+    const auto origin = properties.contains ("origin") ? (float) properties["origin"]
+                      : properties.contains ("bipolar") ? 0.5f
+                      : ! properties.contains ("unipolar") && slider.getMinimum() < 0.0 && slider.getMaximum() > 0.0
+                            ? (float) slider.valueToProportionOfLength (0.0) : 0.0f;
+    const auto area = Rectangle<int> (x, y, width, height).toFloat();
 
-        auto write = [&] (const String& text, float a)
-        {
-            const auto p = pointAt (a, radius);
-            g.drawText (text, Rectangle<float> (40.0f, 10.0f).withCentre ({ p.x, p.y + 9.0f }),
-                        Justification::centred, false);
-        };
-
-        write (properties["low"].toString(), startAngle);
-        write (properties["high"].toString(), endAngle);
-    }
-}
-namespace
-{
-    /** The four-pointed star of the licence badge (License/LicenseOverlay.cpp), drawn the same way. */
-    Path onirStar (Point<float> c, float r)
-    {
-        Path p;
-        const auto w = r * 0.24f * 0.35f;
-        p.startNewSubPath (c.x, c.y - r);
-        p.quadraticTo (c.x + w, c.y - w, c.x + r, c.y);
-        p.quadraticTo (c.x + w, c.y + w, c.x, c.y + r);
-        p.quadraticTo (c.x - w, c.y + w, c.x - r, c.y);
-        p.quadraticTo (c.x - w, c.y - w, c.x, c.y - r);
-        p.closeSubPath();
-        return p;
-    }
+    sobre::knob (g, area.getCentre(), jmin (area.getWidth(), area.getHeight()) / 3.0f, sliderPos, startAngle, endAngle, accent, origin,
+                 slider.isMouseOverOrDragging(), (int) properties.getWithDefault ("ticks", 25));
 }
 
 void OniriqueLookAndFeel::drawButtonBackground (Graphics& g, Button& button, const Colour&,
                                                 bool highlighted, bool down)
 {
-    const auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
-    const auto radius = bounds.getHeight() * 0.5f;
-    const auto on = button.getToggleState();
+    const auto r = button.getLocalBounds().toFloat();
 
-    // An engaged control is a lit capsule: dark red inside, a bright ember
-    // edge, and a halo around it.
-    if (on)
+    // A head of the tape: filled when it reads.
+    if (button.getProperties().contains ("head"))
     {
-        g.setColour (ember.withAlpha (0.18f));
-        g.drawRoundedRectangle (bounds.expanded (2.0f), radius + 2.0f, 3.0f);
-
-        g.setGradientFill (ColourGradient (onirique::look::tint (0xff6e0f1a), 0.0f, bounds.getY(),
-                                           onirique::look::tint (0xff3a060c), 0.0f, bounds.getBottom(), false));
+        g.setColour (button.getToggleState() ? sobre::data() : onirique::look::tint (0xff2a1115));
+        g.fillRoundedRectangle (r, 5.0f);
+        g.setColour (button.getToggleState() ? sobre::data() : onirique::look::tint (0xff8c2938));
+        g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, 1.0f);
+        return;
     }
+
+    if (button.getToggleState())
+        sobre::litBox (g, r);
     else
-    {
-        g.setColour (down ? Colour (0x80000000) : Colour (0x59000000));
-    }
-
-    g.fillRoundedRectangle (bounds, radius);
-
-    g.setColour (on ? emberLit : (highlighted || down ? ember.withAlpha (0.7f) : Colour (0x33ffd2d6)));
-    g.drawRoundedRectangle (bounds, radius, on ? 1.6f : 1.0f);
-
-    // The light that marks an engaged control: the four-pointed ONIRIQUE star
-    // of the « ACTIVÉ » badge, glowing when on and dim when off.
-    const Point<float> led (bounds.getX() + radius * 0.9f, bounds.getCentreY());
-
-    if (on)
-    {
-        g.setColour (ember.withAlpha (0.35f));
-        g.fillPath (onirStar (led, 7.5f));
-        g.setColour (emberLit.interpolatedWith (bone, 0.35f));
-    }
-    else
-    {
-        g.setColour (Colour (0x40ffd2d6));
-    }
-
-    g.fillPath (onirStar (led, 5.0f));
+        sobre::box (g, r, highlighted || down);
 }
 
 void OniriqueLookAndFeel::drawButtonText (Graphics& g, TextButton& button, bool, bool)
 {
     const auto on = button.getToggleState();
-    g.setColour (on ? Colours::white : haze);
-    g.setFont (capsFont (10.0f));
-
-    auto area = button.getLocalBounds();
-    area.removeFromLeft (roundToInt (area.getHeight() * 0.8f));
-
-    g.drawText (button.getButtonText(), area.reduced (4, 0), Justification::centredLeft, false);
+    g.setColour (on && button.getProperties().contains ("head") ? sobre::ground : on ? Colours::white : ! button.isEnabled() ? sobre::low : button.isOver() ? sobre::ink : sobre::dim);
+    g.setFont (sobre::text ((float) button.getProperties().getWithDefault ("px", 12.0f)));
+    g.drawText (button.getButtonText(), button.getLocalBounds(), Justification::centred, false);
 }
 
 void OniriqueLookAndFeel::drawComboBox (Graphics& g, int width, int height, bool,
                                         int, int, int, int, ComboBox& box)
 {
-    const auto bounds = Rectangle<float> (0.0f, 0.0f, (float) width, (float) height).reduced (0.5f);
-    const auto radius = bounds.getHeight() * 0.5f;
-
-    g.setColour (Colour (0x59000000));
-    g.fillRoundedRectangle (bounds, radius);
-    g.setColour (box.isMouseOver() ? ember.withAlpha (0.6f) : line);
-    g.drawRoundedRectangle (bounds, radius, 1.0f);
-
-    Path arrow;
-    const auto cx = bounds.getRight() - 14.0f;
-    const auto cy = bounds.getCentreY();
-    arrow.startNewSubPath (cx - 4.0f, cy - 2.0f);
-    arrow.lineTo (cx, cy + 2.5f);
-    arrow.lineTo (cx + 4.0f, cy - 2.0f);
-
-    g.setColour (ember);
-    g.strokePath (arrow, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+    const auto bounds = Rectangle<float> (0.0f, 0.0f, (float) width, (float) height);
+    sobre::box (g, bounds, box.isMouseOver());
+    sobre::chevron (g, { bounds.getRight() - 16.0f, bounds.getCentreY() });
 }
 
 void OniriqueLookAndFeel::positionComboBoxText (ComboBox& box, Label& label)
 {
-    label.setBounds (14, 0, box.getWidth() - 34, box.getHeight());
-    label.setFont (capsFont (10.5f));
+    label.setBounds (8, 0, box.getWidth() - 32, box.getHeight());
+    label.setFont (sobre::text (12.0f));
 }
 
 //==============================================================================
 void OniriqueLookAndFeel::drawPopupMenuBackgroundWithOptions (Graphics& g, int width, int height,
                                                               const PopupMenu::Options&)
 {
-    const auto bounds = Rectangle<float> (0.0f, 0.0f, (float) width, (float) height).reduced (0.5f);
-
-    g.setGradientFill (ColourGradient (Colour (0xfa3d0911), 0.0f, 0.0f,
-                                       Colour (0xfa1c0508), 0.0f, (float) height, false));
+    const auto bounds = Rectangle<float> (0.0f, 0.0f, (float) width, (float) height);
+    g.setColour (Colour (0xff121012));
     g.fillRoundedRectangle (bounds, 12.0f);
-
-    g.setColour (Colour (0x38ffd2d6));
-    g.drawRoundedRectangle (bounds, 12.0f, 1.0f);
+    g.setColour (Colour (0xff4a4347));
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 12.0f, 1.0f);
 }
 
 void OniriqueLookAndFeel::drawPopupMenuItemWithOptions (Graphics& g, const Rectangle<int>& area, bool highlighted,
@@ -194,7 +111,7 @@ void OniriqueLookAndFeel::drawPopupMenuItemWithOptions (Graphics& g, const Recta
 {
     if (item.isSeparator)
     {
-        g.setColour (Colour (0x26ffd2d6));
+        g.setColour (sobre::rule);
         g.fillRect (area.reduced (14, 0).withSizeKeepingCentre (area.getWidth() - 28, 1));
         return;
     }
@@ -203,18 +120,14 @@ void OniriqueLookAndFeel::drawPopupMenuItemWithOptions (Graphics& g, const Recta
 
     if (highlighted && item.isEnabled)
     {
-        g.setColour (Colour (0x1cffd2d6));
+        g.setColour (Colour (0xff231f22));
         g.fillRoundedRectangle (bounds.reduced (6.0f, 1.0f), 7.0f);
     }
 
     if (item.isTicked)
     {
-        const auto led = Rectangle<float> (8.0f, 8.0f).withCentre ({ bounds.getX() + 20.0f, bounds.getCentreY() });
-
-        g.setColour (ember.withAlpha (0.35f));
-        g.fillEllipse (led.expanded (3.5f));
-        g.setColour (emberLit);
-        g.fillEllipse (led);
+        g.setColour (sobre::accent());
+        g.fillEllipse (Rectangle<float> (7.0f, 7.0f).withCentre ({ bounds.getX() + 20.0f, bounds.getCentreY() }));
     }
 
     g.setColour ((item.isTicked ? Colours::white : mist.withAlpha (0.88f)).withMultipliedAlpha (item.isEnabled ? 1.0f : 0.35f));
@@ -226,7 +139,7 @@ void OniriqueLookAndFeel::drawPopupMenuItemWithOptions (Graphics& g, const Recta
 void OniriqueLookAndFeel::drawPopupMenuSectionHeaderWithOptions (Graphics& g, const Rectangle<int>& area,
                                                                  const String& name, const PopupMenu::Options&)
 {
-    const auto font = capsFont (9.5f).withExtraKerningFactor (0.3f);
+    const auto font = sobre::text (12.0f);
     const auto textWidth = GlyphArrangement::getStringWidth (font, name);
     const auto bounds = area.toFloat().withTrimmedLeft (22.0f).withTrimmedRight (22.0f);
 
@@ -235,7 +148,7 @@ void OniriqueLookAndFeel::drawPopupMenuSectionHeaderWithOptions (Graphics& g, co
     g.drawText (name, bounds, Justification::centredLeft, false);
 
     // The rule that runs from the heading to the edge of the card.
-    g.setColour (Colour (0x26ffd2d6));
+    g.setColour (sobre::rule);
     g.fillRect (bounds.withTrimmedLeft (textWidth + 12.0f).withSizeKeepingCentre (
                     jmax (0.0f, bounds.getWidth() - textWidth - 12.0f), 1.0f)
                     .withX (bounds.getX() + textWidth + 12.0f));
@@ -301,12 +214,12 @@ Rectangle<int> OniriqueLookAndFeel::getTooltipBounds (const String& text, Point<
 
 void OniriqueLookAndFeel::drawTooltip (Graphics& g, const String& text, int width, int height)
 {
-    const auto bounds = Rectangle<float> (0.0f, 0.0f, (float) width, (float) height).reduced (0.5f);
+    const auto bounds = Rectangle<float> (0.0f, 0.0f, (float) width, (float) height);
 
-    g.setGradientFill (ColourGradient (onirique::look::tint (0xff3d0911), 0.0f, 0.0f, onirique::look::tint (0xff1c0508), 0.0f, (float) height, false));
-    g.fillRoundedRectangle (bounds, 7.0f);
-    g.setColour (ember.withAlpha (0.6f));
-    g.drawRoundedRectangle (bounds, 7.0f, 1.0f);
+    g.setColour (Colour (0xff1b181b));
+    g.fillRoundedRectangle (bounds, 8.0f);
+    g.setColour (Colour (0xff4a4347));
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 8.0f, 1.0f);
 
     layoutTooltip (text).draw (g, bounds.reduced (11.0f, 7.0f));
 }
@@ -343,7 +256,7 @@ void OniriqueLookAndFeel::drawScrollbar (Graphics& g, ScrollBar&, int x, int y, 
     const auto track = vertical ? area.withSizeKeepingCentre (thickness, area.getHeight() - 4.0f)
                                 : area.withSizeKeepingCentre (area.getWidth() - 4.0f, thickness);
 
-    g.setColour (Colour (0x26ffd2d6));
+    g.setColour (sobre::grid);
     g.fillRoundedRectangle (track, thickness * 0.5f);
 
     if (thumbSize <= 0)
@@ -356,69 +269,73 @@ void OniriqueLookAndFeel::drawScrollbar (Graphics& g, ScrollBar&, int x, int y, 
         ? Rectangle<float> (area.getCentreX() - thumbThickness * 0.5f, (float) thumbStart + 1.0f, thumbThickness, (float) thumbSize - 2.0f)
         : Rectangle<float> ((float) thumbStart + 1.0f, area.getCentreY() - thumbThickness * 0.5f, (float) thumbSize - 2.0f, thumbThickness);
 
-    g.setColour (lit ? emberLit : ember.withAlpha (0.85f));
+    g.setColour (lit ? sobre::accent() : Colour (0xff6f676a));
     g.fillRoundedRectangle (thumb, thumbThickness * 0.5f);
 }
 
 Font OniriqueLookAndFeel::getLabelFont (Label& label)
 {
-    return label.getProperties().contains ("pill") ? monoFont (11.0f).boldened() : capsFont (10.0f);
+    if (label.getProperties().contains ("box"))
+        return capsFont (10.5f);
+
+    return label.getProperties().contains ("pill") ? sobre::mono ((float) label.getProperties().getWithDefault ("px", 12.5f)) : sobre::text (12.0f);
 }
 
 void OniriqueLookAndFeel::drawLabel (Graphics& g, Label& label)
 {
+    // A label standing in for a drop-down while its text is typed: the same
+    // capsule, opaque so that what it covers does not show, and lit.
+    if (label.getProperties().contains ("box"))
+    {
+        const auto box = label.getLocalBounds().toFloat().reduced (0.5f);
+        const auto corner = box.getHeight() * 0.5f;
+
+        g.setColour (onirique::look::tint (0xff1c070b));
+        g.fillRoundedRectangle (box, corner);
+        g.setColour (ember.withAlpha (0.2f));
+        g.drawRoundedRectangle (box.expanded (1.5f), corner + 1.5f, 3.0f);
+        g.setColour (emberLit);
+        g.drawRoundedRectangle (box, corner, 1.3f);
+
+        if (! label.isBeingEdited())
+        {
+            g.setColour (mist);
+            g.setFont (getLabelFont (label));
+            g.drawText (label.getText(), label.getBorderSize().subtractedFrom (label.getLocalBounds()),
+                        Justification::centredLeft, true);
+        }
+
+        return;
+    }
+
     if (! label.getProperties().contains ("pill"))
     {
         LookAndFeel_V4::drawLabel (g, label);
         return;
     }
 
-    const auto bounds = label.getLocalBounds().toFloat().reduced (0.5f);
-    const auto radius = bounds.getHeight() * 0.5f;
+    if (label.isBeingEdited())
+        return;
 
-    g.setColour (Colour (0x73000000));
-    g.fillRoundedRectangle (bounds, radius);
-    g.setColour (Colour (0x33ffd2d6));
-    g.drawRoundedRectangle (bounds, radius, 1.0f);
-
-    // The same lit star as an engaged button, a size smaller.
-    const Point<float> led (bounds.getX() + radius + 1.0f, bounds.getCentreY());
-    g.setColour (ember.withAlpha (0.35f));
-    g.fillPath (onirStar (led, 6.0f));
-    g.setColour (emberLit.interpolatedWith (bone, 0.35f));
-    g.fillPath (onirStar (led, 4.0f));
-
-    g.setColour (mist);
+    // A value under its dial: plain figures, with no box around them.
+    g.setColour (sobre::ink.withMultipliedAlpha (label.isEnabled() ? 1.0f : 0.4f));
     g.setFont (getLabelFont (label));
-    g.drawText (label.getText(), bounds, Justification::centred, false);
+    g.drawText (label.getText(), label.getLocalBounds(), Justification::centred, false);
 }
 
 //==============================================================================
 void TransportButton::paintButton (Graphics& g, bool highlighted, bool down)
 {
-    const auto bounds = getLocalBounds().toFloat().reduced (1.0f);
-    const auto side = jmin (bounds.getWidth(), bounds.getHeight());
-    const auto disc = Rectangle<float> (side, side).withCentre (bounds.getCentre());
+    const auto bounds = getLocalBounds().toFloat();
     const auto on = getToggleState();
 
     if (on)
-    {
-        g.setColour (ember.withAlpha (0.2f));
-        g.drawEllipse (disc.expanded (1.5f), 3.0f);
-        g.setGradientFill (ColourGradient (onirique::look::tint (0xff6e0f1a), 0.0f, disc.getY(),
-                                           onirique::look::tint (0xff3a060c), 0.0f, disc.getBottom(), false));
-    }
+        sobre::litBox (g, bounds);
     else
-    {
-        g.setColour (down ? Colour (0x80000000) : Colour (0x59000000));
-    }
+        sobre::box (g, bounds, highlighted || down);
 
-    g.fillEllipse (disc);
-    g.setColour (on ? emberLit : (highlighted || down ? ember.withAlpha (0.7f) : Colour (0x33ffd2d6)));
-    g.drawEllipse (disc, on ? 1.6f : 1.0f);
-
-    const auto centre = disc.getCentre();
-    const auto r = side * 0.2f;
+    const auto centre = bounds.getCentre();
+    const auto r = jmin (bounds.getWidth(), bounds.getHeight()) * 0.18f;
 
     g.setColour ((on || highlighted ? Colours::white : mist).withAlpha (isEnabled() ? 1.0f : 0.4f));
 

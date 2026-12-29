@@ -170,9 +170,17 @@ Overlay::Overlay (juce::String productName, Guard& licenseGuard)
 
 Overlay::~Overlay() { stopTimer(); }
 
+void Overlay::openPage()
+{
+    guard.refresh();
+    update();
+    setPageOpen (true);
+}
+
 int Overlay::pillWidth() const
 {
-    return pill->preferredWidth();
+    // Activé : rien à signaler, la barre garde sa place ; la page s'ouvre alors par le menu du plugin.
+    return status.state == State::licensed ? 0 : pill->preferredWidth();
 }
 
 void Overlay::fit (juce::Rectangle<int> editorBounds, float scale, juce::Rectangle<int> pillArea, juce::Justification justification)
@@ -205,7 +213,7 @@ void Overlay::update()
     status = guard.status();
 
     const bool licensed = status.state == State::licensed;
-    pill->setVisible (true);
+    pill->setVisible (! licensed);
     if (licensed)
         pill->setLabel (fr ("ACTIVÉ"), Pill::Kind::active);
     else if (status.state == State::trial)
@@ -254,7 +262,7 @@ void Overlay::resized()
 bool Overlay::hitTest (int x, int y)
 {
     // Page ouverte : tout le plugin est derrière le voile. Sinon, seule la pastille réagit.
-    return pageOpen || pill->getBounds().contains (x, y);
+    return pageOpen || (pill->isVisible() && pill->getBounds().contains (x, y));
 }
 
 void Overlay::paint (juce::Graphics& g)

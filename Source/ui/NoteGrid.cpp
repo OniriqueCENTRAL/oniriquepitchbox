@@ -1,5 +1,9 @@
 #include "NoteGrid.h"
 
+#include "OniriqueSobre.h"
+
+#include <algorithm>
+
 namespace onirique
 {
 
@@ -7,7 +11,7 @@ using namespace theme;
 
 namespace
 {
-    constexpr float kRulerWidth = 46.0f;
+    constexpr float kRulerWidth = 64.0f;
     constexpr float kMinSemitonesVisible = 6.0f;
     constexpr float kMaxSemitonesVisible = 60.0f;
 
@@ -19,6 +23,9 @@ namespace
     constexpr float kScrollPerNotch = 0.35f;
 
     constexpr int kScrollBarSize = 12;
+    constexpr float kFootHeight = 56.0f;
+
+    bool isBlackKey (int pitchClass) noexcept   { return pitchClass == 1 || pitchClass == 3 || pitchClass == 6 || pitchClass == 8 || pitchClass == 10; }
 
     /** What a value tool works on: its range, where a double click puts it
         back, and how much one point of drag moves it. */
@@ -72,6 +79,24 @@ void NoteGrid::setStatus (String newStatus, float newProgress)
     status = std::move (newStatus);
     progress = newProgress;
     repaint();
+}
+
+void NoteGrid::setFoot (const String& left, const String& right)
+{
+    if (left == footLeft && right == footRight)
+        return;
+
+    footLeft = left;
+    footRight = right;
+    resized();
+}
+
+float NoteGrid::plotHeight() const   { return jmax (1.0f, (float) getHeight() - kFootHeight); }
+
+float NoteGrid::noteHeight() const
+{
+    const auto rowHeight = plotHeight() / jmax (1.0f, (viewHighCents - viewLowCents) / 100.0f);
+    return jlimit (5.0f, 42.0f, rowHeight * 0.77f);
 }
 
 void NoteGrid::updateScrollBars()
@@ -191,89 +216,103 @@ int64_t NoteGrid::xToTime (float x) const
 
 float NoteGrid::centsToY (float cents) const
 {
-    const auto h = (float) getHeight();
+    const auto h = plotHeight();
     return h * (viewHighCents - cents) / jmax (1.0f, viewHighCents - viewLowCents);
 }
 
 float NoteGrid::yToCents (float y) const
 {
-    const auto h = jmax (1.0f, (float) getHeight());
+    const auto h = jmax (1.0f, plotHeight());
     return viewHighCents - (y / h) * (viewHighCents - viewLowCents);
 }
 
 //==============================================================================
 void NoteGrid::paint (Graphics& g)
 {
-    g.fillAll (night);
+    const auto plot = getLocalBounds().toFloat().withHeight (plotHeight());
 
-    drawGrid (g);
+    g.setColour (sobre::ground);
+    g.fillRect (plot);
+
+    drawFoot (g);
+
+    {
+        const Graphics::ScopedSaveState clip (g);
+        g.reduceClipRegion (plot.toNearestInt());
+
+        drawGrid (g);
+        drawKeyboard (g);
+    }
 
     if (analysis == nullptr)
     {
         g.setColour (haze);
-        g.setFont (monoFont (12.0f));
-        g.drawText (status.isNotEmpty() ? status : "No take loaded",
-                    getLocalBounds(), Justification::centred, false);
+        g.setFont (sobre::text (14.0f));
+        g.drawFittedText (status.isNotEmpty() ? status : "No take loaded",
+                          plot.withTrimmedLeft (kRulerWidth).reduced (30.0f, 0.0f).toNearestInt(), Justification::centred, 3, 1.0f);
         return;
     }
 
-    // Everything that belongs to the take is clipped to the right of the note
-    // names: scrolled or zoomed, a note slides under that column, not over it.
+    // Everything that belongs to the take is clipped to the right of the
+    // keyboard: scrolled or zoomed, a note slides under it, not over it.
     {
         const Graphics::ScopedSaveState clip (g);
-        g.reduceClipRegion (getLocalBounds().withTrimmedLeft (roundToInt (kRulerWidth) + 1));
+        g.reduceClipRegion (plot.withTrimmedLeft (kRulerWidth).toNearestInt());
 
-        drawPitchCurve (g);
         drawNotes (g);
+        drawPitchCurve (g);
         drawToolReadout (g);
-    }
 
-    if (playheadVisible && playhead >= viewStart && playhead <= viewStart + viewLength)
-    {
-        const auto x = timeToX (playhead);
+        if (playheadVisible && playhead >= viewStart && playhead <= viewStart + viewLength)
+        {
+            g.setColour (Colours::white);
+            g.fillRect (timeToX (playhead) - 0.65f, 0.0f, 1.3f, plot.getHeight());
+        }
 
-        g.setColour (mist.withAlpha (0.9f));
-        g.fillRect (x - 0.75f, 0.0f, 1.5f, (float) getHeight());
+        if (lassoing)
+        {
+            const Rectangle<float> box (lassoStart, lassoEnd);
 
-        Path marker;
-        marker.addTriangle (x - 5.0f, 0.0f, x + 5.0f, 0.0f, x, 7.0f);
-        g.setColour (emberLit);
-        g.fillPath (marker);
-    }
-
-    if (lassoing)
-    {
-        const Rectangle<float> box (lassoStart, lassoEnd);
-
-        g.setColour (ember.withAlpha (0.12f));
-        g.fillRect (box);
-        g.setColour (ember.withAlpha (0.8f));
-        g.drawRect (box, 1.0f);
+            g.setColour (sobre::accent().withAlpha (0.12f));
+            g.fillRect (box);
+            g.setColour (sobre::accent().withAlpha (0.8f));
+            g.drawRect (box, 1.0f);
+        }
     }
 
     if (progress > 0.0f && progress < 1.0f)
     {
         // Analysing. Say so over the top rather than showing an empty grid.
-        auto bar = getLocalBounds().toFloat().removeFromBottom (26.0f).reduced (12.0f, 7.0f);
+        const auto bar = plot.withTrimmedLeft (kRulerWidth).removeFromBottom (44.0f).reduced (14.0f, 10.0f);
 
-        g.setColour (Colour (0xaa0d0809));
-        g.fillRoundedRectangle (bar.expanded (6.0f, 5.0f), 6.0f);
-
-        g.setColour (line);
-        g.drawRoundedRectangle (bar, 4.0f, 1.0f);
-
-        g.setColour (ember);
-        g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * progress), 4.0f);
+        sobre::box (g, bar);
+        g.setColour (sobre::lit());
+        g.fillRoundedRectangle (bar.reduced (1.0f).withWidth (jmax (12.0f, (bar.getWidth() - 2.0f) * progress)), 7.0f);
 
         g.setColour (mist);
-        g.setFont (monoFont (10.0f));
+        g.setFont (sobre::text (12.0f));
         g.drawText (status, bar, Justification::centred, false);
     }
 }
 
+void NoteGrid::drawFoot (Graphics& g)
+{
+    const auto foot = getLocalBounds().toFloat().withTop (plotHeight());
+
+    g.setColour (Colour (0xff121012));
+    g.fillRect (foot);
+    sobre::hline (g, foot.getX(), foot.getRight(), foot.getY() + 0.5f);
+
+    // The texts keep clear of the scroll bar between them.
+    g.setColour (sobre::dim);
+    g.setFont (sobre::mono (12.0f));
+    g.drawText (footLeft, foot.withTrimmedLeft (14.0f).withRight ((float) timeBar.getX() - 12.0f), Justification::centredLeft, true);
+    g.drawText (footRight, foot.withLeft ((float) timeBar.getRight() + 12.0f).withTrimmedRight (16.0f), Justification::centredRight, true);
+}
+
 void NoteGrid::drawGrid (Graphics& g)
 {
-    const auto h = (float) getHeight();
+    const auto h = plotHeight();
     const auto w = (float) getWidth();
 
     const auto lowMidi  = (int) std::floor (viewLowCents / 100.0f);
@@ -285,38 +324,98 @@ void NoteGrid::drawGrid (Graphics& g)
     if (edits != nullptr)
         allowed = edits->settings.scale.pitchClasses();
 
+    // Rows that belong to the scale are lifted out of the background, so where
+    // a note is allowed to land is readable at a glance; with every note
+    // allowed, it is the white keys that are.
+    const auto chromatic = std::all_of (allowed.begin(), allowed.end(), [] (bool b) { return b; });
     const auto rowHeight = h / jmax (1.0f, (viewHighCents - viewLowCents) / 100.0f);
-    const auto labelled = rowHeight > 11.0f;
 
     for (int midi = lowMidi; midi <= highMidi; ++midi)
     {
-        const auto y = centsToY ((float) midi * 100.0f);
+        const auto y = centsToY ((float) midi * 100.0f) - rowHeight * 0.5f;
         const auto pc = ((midi % 12) + 12) % 12;
-        const auto inScale = allowed[(size_t) pc];
 
-        // Rows that belong to the scale are lifted out of the background, so
-        // where a note is allowed to land is readable at a glance.
-        if (inScale)
-        {
-            g.setColour (Colour (0x14ffd2d6));
-            g.fillRect (kRulerWidth, y - rowHeight * 0.5f, w - kRulerWidth, rowHeight);
-        }
-
-        g.setColour (pc == 0 ? Colour (0x3affd2d6) : Colour (0x12ffd2d6));
-        g.drawHorizontalLine (roundToInt (y - rowHeight * 0.5f), kRulerWidth, w);
-
-        if (labelled)
-        {
-            g.setColour (inScale ? haze : Colour (0x55a88f92));
-            g.setFont (monoFont (jmin (10.0f, rowHeight * 0.62f)));
-            g.drawText (String (pb::noteName (pc)) + String (midi / 12 - 1),
-                        Rectangle<float> (2.0f, y - rowHeight * 0.5f, kRulerWidth - 6.0f, rowHeight),
-                        Justification::centredRight, false);
-        }
+        g.setColour (Colour ((chromatic ? ! isBlackKey (pc) : allowed[(size_t) pc]) ? 0xff1a171a : 0xff100e10));
+        g.fillRect (kRulerWidth, y, w - kRulerWidth, rowHeight + 0.5f);
+        sobre::hline (g, kRulerWidth, w, y, Colour (0xff262225));
     }
 
-    g.setColour (line);
-    g.drawVerticalLine (roundToInt (kRulerWidth), 0.0f, h);
+    // The time in the take, a line at every round step of it.
+    if (analysis == nullptr || analysis->sampleRate <= 0.0)
+        return;
+
+    const auto seconds = (double) viewLength / analysis->sampleRate;
+    double step = 0.05;
+
+    for (const auto candidate : { 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0 })
+        if (step * (double) (w - kRulerWidth) / jmax (1.0e-6, seconds) < 100.0)
+            step = candidate;
+
+    const auto first = (int64_t) std::ceil ((double) viewStart / analysis->sampleRate / step);
+
+    for (auto i = first;; ++i)
+    {
+        const auto t = (double) i * step;
+        const auto x = timeToX ((int64_t) (t * analysis->sampleRate));
+
+        if (x > w)
+            break;
+
+        sobre::vline (g, x, 0.0f, h, Colour (0xff2b272b));
+
+        const auto minutes = (int) (t / 60.0);
+        const auto rest = t - 60.0 * minutes;
+        const auto label = String (minutes) + ":" + (step < 1.0 ? String (rest, 2).paddedLeft ('0', 5) : String (roundToInt (rest)).paddedLeft ('0', 2));
+        sobre::write (g, label, x + 6.0f, 15.0f, sobre::mono (11.0f), sobre::dim, Justification::left);
+    }
+}
+
+void NoteGrid::drawKeyboard (Graphics& g)
+{
+    const auto h = plotHeight();
+    const auto rowHeight = h / jmax (1.0f, (viewHighCents - viewLowCents) / 100.0f);
+    const auto labelled = rowHeight > 11.0f;
+    const auto font = sobre::text (jmin (12.0f, rowHeight * 0.72f));
+    const Colour seam (0xff8d8587);
+
+    std::array<bool, 12> allowed {};
+    allowed.fill (true);
+
+    if (edits != nullptr)
+        allowed = edits->settings.scale.pitchClasses();
+
+    g.setColour (Colour (0xffd8d1d1));
+    g.fillRect (0.0f, 0.0f, kRulerWidth, h);
+
+    for (int midi = (int) std::floor (viewLowCents / 100.0f); midi <= (int) std::ceil (viewHighCents / 100.0f); ++midi)
+    {
+        const auto y = centsToY ((float) midi * 100.0f);
+        const auto pc = ((midi % 12) + 12) % 12;
+        const auto name = String (pb::noteName (pc)) + String (midi / 12 - 1);
+        const auto inScale = allowed[(size_t) pc];
+
+        if (isBlackKey (pc))
+        {
+            const auto inset = jmin (3.0f, rowHeight * 0.08f);
+
+            sobre::hline (g, 0.0f, kRulerWidth, y, seam);
+            g.setColour (Colour (0xff1a1719));
+            g.fillRoundedRectangle (-3.0f, y - rowHeight * 0.5f + inset, 43.0f, rowHeight - 2.0f * inset, 3.0f);
+
+            if (labelled)
+                sobre::write (g, name, 20.0f, y + font.getHeight() * 0.3f, font, inScale ? Colour (0xffe6dfe0) : Colour (0xff7d7577));
+        }
+        else
+        {
+            // Two white keys side by side, E and F or B and C.
+            if (pc == 4 || pc == 11)
+                sobre::hline (g, 0.0f, kRulerWidth, y - rowHeight * 0.5f, seam);
+
+            if (labelled)
+                sobre::write (g, name, kRulerWidth - 6.0f, y + font.getHeight() * 0.3f, font, inScale ? Colour (0xff1a1719) : Colour (0xff8a8284),
+                              Justification::right);
+        }
+    }
 }
 
 void NoteGrid::drawPitchCurve (Graphics& g)
@@ -396,11 +495,57 @@ void NoteGrid::drawPitchCurve (Graphics& g)
         else                 { corrected.lineTo (x, cy); }
     }
 
-    g.setColour (Colour (0x66a88f92));
+    g.setColour (Colour (0x80a89fa1));
     g.strokePath (sung, PathStrokeType (1.2f));
 
-    g.setColour (emberLit.withAlpha (0.95f));
-    g.strokePath (corrected, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
+    g.setColour (Colours::white.withAlpha (0.9f));
+    g.strokePath (corrected, PathStrokeType (1.7f, PathStrokeType::curved, PathStrokeType::rounded));
+}
+
+/** The outline of the take inside a note: where it is loud and where it dies. */
+void NoteGrid::drawOutline (Graphics& g, const pb::Note& n, Rectangle<float> blob, Colour colour)
+{
+    const auto& envelope = analysis->envelope;
+    constexpr auto hop = (int64_t) pb::Analysis::kEnvelopeHop;
+    const auto first = jlimit ((int64_t) 0, (int64_t) envelope.size(), n.startSample / hop);
+    const auto last = jlimit (first, (int64_t) envelope.size(), n.endSample / hop + 1);
+
+    if (last - first < 2 || blob.getWidth() < 6.0f)
+        return;
+
+    const auto loudest = *std::max_element (envelope.begin() + first, envelope.begin() + last);
+
+    if (loudest < 1.0e-5f)
+        return;
+
+    // A point every two pixels of what shows, each the loudest of its stretch.
+    const auto left = jmax (blob.getX(), kRulerWidth - 4.0f), right = jmin (blob.getRight(), (float) getWidth() + 4.0f);
+    const auto points = jmax (2, (int) ((right - left) * 0.5f));
+    const auto middle = blob.getCentreY(), reach = blob.getHeight() * 0.42f;
+    std::vector<Point<float>> top;
+    top.reserve ((size_t) points + 1);
+
+    for (int i = 0; i <= points; ++i)
+    {
+        const auto x = left + (right - left) * (float) i / (float) points;
+        const auto from = jlimit (first, last - 1, xToTime (x - 1.5f) / hop);
+        const auto to = jlimit (from + 1, last, xToTime (x + 1.5f) / hop + 1);
+        const auto level = *std::max_element (envelope.begin() + from, envelope.begin() + to) / loudest;
+        top.push_back ({ x, reach * level });
+    }
+
+    Path outline;
+    outline.startNewSubPath (top.front().x, middle - top.front().y);
+
+    for (const auto& p : top)
+        outline.lineTo (p.x, middle - p.y);
+
+    for (auto p = top.rbegin(); p != top.rend(); ++p)
+        outline.lineTo (p->x, middle + p->y);
+
+    outline.closeSubPath();
+    g.setColour (colour);
+    g.fillPath (outline);
 }
 
 void NoteGrid::drawNotes (Graphics& g)
@@ -408,88 +553,55 @@ void NoteGrid::drawNotes (Graphics& g)
     if (edits == nullptr)
         return;
 
-    const auto rowHeight = (float) getHeight() / jmax (1.0f, (viewHighCents - viewLowCents) / 100.0f);
-    const auto noteHeight = jlimit (5.0f, 26.0f, rowHeight * 0.74f);
-
     for (size_t i = 0; i < edits->notes.size(); ++i)
     {
         const auto& n = edits->notes[i];
+        const auto blob = blobFor (i);
 
-        const auto x0 = timeToX (n.startSample);
-        const auto x1 = timeToX (n.endSample);
-
-        if (x1 < kRulerWidth || x0 > (float) getWidth())
+        if (blob.getRight() < kRulerWidth || blob.getX() > (float) getWidth())
             continue;
 
         // Nor anything outside the part being repainted.
-        if (x1 < (float) g.getClipBounds().getX() - 8.0f || x0 > (float) g.getClipBounds().getRight() + 8.0f)
+        if (blob.getRight() < (float) g.getClipBounds().getX() - 8.0f || blob.getX() > (float) g.getClipBounds().getRight() + 8.0f)
             continue;
 
         const auto resting = centsToY (n.centsDetected);
-        const auto landing = centsToY (n.resultCents());
-
-        const Rectangle<float> blob (x0, landing - noteHeight * 0.5f,
-                                     jmax (3.0f, x1 - x0), noteHeight);
+        const auto corner = jmin (5.0f, blob.getHeight() * 0.3f);
 
         // A ghost where the note was actually sung, when correction moved it.
-        if (std::abs (landing - resting) > 1.0f)
+        if (std::abs (blob.getCentreY() - resting) > 1.0f)
         {
-            g.setColour (Colour (0x33a88f92));
-            g.drawRoundedRectangle ({ x0, resting - noteHeight * 0.5f,
-                                      jmax (3.0f, x1 - x0), noteHeight }, 3.0f, 1.0f);
-
-            g.setColour (Colour (0x44ffd2d6));
-            g.drawLine (x0 + 2.0f, resting, x0 + 2.0f, landing, 1.0f);
+            g.setColour (Colour (0x55a89fa1));
+            g.drawRoundedRectangle (blob.withCentre ({ blob.getCentreX(), resting }), corner, 1.0f);
         }
 
         const auto touched = i < edits->touched.size() && edits->touched[i];
         const auto picked = isSelected (i);
         const auto hovered = (int) i == hoveredNote || (int) i == draggingNote;
 
-        if (n.bypassed)
-        {
-            g.setColour (Colour (0x33a88f92));
-            g.fillRoundedRectangle (blob, 3.0f);
-            g.setColour (haze);
-            g.drawRoundedRectangle (blob, 3.0f, 1.0f);
-        }
-        else
-        {
-            g.setGradientFill (ColourGradient (ember.withAlpha (hovered ? 0.85f : 0.6f),
-                                               blob.getX(), blob.getY(),
-                                               blood.withAlpha (hovered ? 0.9f : 0.7f),
-                                               blob.getX(), blob.getBottom(), false));
-            g.fillRoundedRectangle (blob, 3.0f);
+        // Left alone, a note is grey; chosen, it is lit.
+        const auto body = picked ? sobre::lit() : n.bypassed ? Colour (0xff242124) : onirique::look::tint (0xff3a0f18);
+        const auto edge = picked ? sobre::accent() : n.bypassed ? sobre::idle : sobre::accent().withAlpha (0.7f);
+        const auto wave = n.bypassed ? Colour (picked ? 0xffb9b1b3 : 0xff6f676a) : picked ? sobre::accent() : onirique::look::tint (0xffb43446);
 
-            // A note edited by hand is marked, but quietly: a white edge is
-            // what says "selected", and nothing else may look like it.
-            g.setColour (touched ? emberLit : ember.withAlpha (0.85f));
-            g.drawRoundedRectangle (blob, 3.0f, touched ? 1.4f : 1.0f);
+        g.setColour (hovered ? body.brighter (0.12f) : body);
+        g.fillRoundedRectangle (blob, corner);
 
-            if (touched)
-            {
-                g.setColour (bone.withAlpha (0.9f));
-                g.fillEllipse (Rectangle<float> (4.0f, 4.0f).withCentre ({ blob.getRight() - 6.0f, blob.getY() + 6.0f }));
-            }
+        if (analysis != nullptr)
+        {
+            const Graphics::ScopedSaveState clip (g);
+            g.reduceClipRegion (blob.getSmallestIntegerContainer());
+            drawOutline (g, n, blob, wave);
         }
 
-        if (picked)
+        g.setColour (hovered ? edge.withAlpha (1.0f).brighter (0.2f) : edge);
+        g.drawRoundedRectangle (blob.reduced (0.5f), corner, picked ? 1.4f : 1.0f);
+
+        // A note edited by hand carries a small dot.
+        if (touched && ! n.bypassed && blob.getWidth() > 14.0f && blob.getHeight() > 11.0f)
         {
-            g.setColour (Colours::white.withAlpha (0.16f));
-            g.fillRoundedRectangle (blob, 3.0f);
             g.setColour (Colours::white);
-            g.drawRoundedRectangle (blob.expanded (2.0f), 4.5f, 1.6f);
-        }
-
-        // How far off the note was, shown only when there is room for it.
-        if (blob.getWidth() > 44.0f && noteHeight > 11.0f)
-        {
-            const auto off = n.centsDetected - (edits->settings.scale.snapCents (n.centsDetected));
-
-            g.setColour (bone.withAlpha (0.8f));
-            g.setFont (monoFont (jmin (10.0f, noteHeight * 0.6f)));
-            g.drawText (String (off >= 0.0f ? "+" : "") + String (roundToInt (off)),
-                        blob.reduced (5.0f, 0.0f), Justification::centredLeft, false);
+            g.fillEllipse (Rectangle<float> (4.0f, 4.0f).withCentre ({ blob.getRight() - 6.0f, blob.getY() + 6.0f }));
         }
     }
 }
@@ -509,14 +621,13 @@ int NoteGrid::noteAt (Point<float> p) const
 
 Rectangle<float> NoteGrid::blobFor (size_t index) const
 {
-    const auto rowHeight = (float) getHeight() / jmax (1.0f, (viewHighCents - viewLowCents) / 100.0f);
-    const auto noteHeight = jlimit (5.0f, 26.0f, rowHeight * 0.74f);
     const auto& n = edits->notes[index];
+    const auto tall = noteHeight();
 
     return { timeToX (n.startSample),
-             centsToY (n.resultCents()) - noteHeight * 0.5f,
+             centsToY (n.resultCents()) - tall * 0.5f,
              jmax (3.0f, timeToX (n.endSample) - timeToX (n.startSample)),
-             noteHeight };
+             tall };
 }
 
 //==============================================================================
@@ -664,7 +775,7 @@ void NoteGrid::mouseDrag (const MouseEvent& e)
                                                       * (double) viewLength));
 
         viewLowCents = jlimit (kLowestCents, jmax (kLowestCents, kHighestCents - span),
-                               panStartLowCents + (e.position.y - panStart.y) / jmax (1.0f, (float) getHeight()) * span);
+                               panStartLowCents + (e.position.y - panStart.y) / jmax (1.0f, plotHeight()) * span);
         viewHighCents = viewLowCents + span;
 
         updateScrollBars();
@@ -927,9 +1038,9 @@ String NoteGrid::valueText (float value) const
 {
     switch (tool)
     {
-        case Tool::modulation: return "MODULATION  " + String (roundToInt (value * 100.0f)) + " %";
-        case Tool::correction: return "CORRECTION  " + String (roundToInt (value * 100.0f)) + " %";
-        case Tool::volume:     return "VOLUME  " + String (value > 0.05f ? "+" : "") + String (value, 1) + " dB";
+        case Tool::modulation: return "Modulation  " + String (roundToInt (value * 100.0f)) + " %";
+        case Tool::correction: return "Correction  " + String (roundToInt (value * 100.0f)) + " %";
+        case Tool::volume:     return "Volume  " + String (value > 0.05f ? "+" : "") + String (value, 1) + " dB";
         case Tool::select:
         case Tool::bypass:     break;
     }
@@ -950,7 +1061,7 @@ void NoteGrid::drawToolReadout (Graphics& g)
         return;
 
     const auto text = valueText (valueOf (edits->notes[(size_t) index]));
-    const auto font = monoFont (11.0f);
+    const auto font = sobre::text (12.0f);
     const auto blob = blobFor ((size_t) index);
     const auto width = GlyphArrangement::getStringWidth (font, text) + 22.0f;
 
@@ -959,14 +1070,9 @@ void NoteGrid::drawToolReadout (Graphics& g)
     if (pill.getY() < 4.0f)
         pill.setY (blob.getBottom() + 5.0f);
 
-    pill = pill.constrainedWithin (getLocalBounds().toFloat().withTrimmedLeft (kRulerWidth + 2.0f).reduced (4.0f));
+    pill = pill.constrainedWithin (getLocalBounds().toFloat().withHeight (plotHeight()).withTrimmedLeft (kRulerWidth + 2.0f).reduced (4.0f));
 
-    g.setColour (Colours::black.withAlpha (0.4f));
-    g.fillRoundedRectangle (pill.translated (0.0f, 2.0f), pill.getHeight() * 0.5f);
-    g.setColour (night.withAlpha (0.94f));
-    g.fillRoundedRectangle (pill, pill.getHeight() * 0.5f);
-    g.setColour (emberLit.withAlpha (0.8f));
-    g.drawRoundedRectangle (pill.reduced (0.5f), pill.getHeight() * 0.5f, 1.0f);
+    sobre::box (g, pill, false, 6.0f);
 
     g.setColour (mist);
     g.setFont (font);
@@ -1042,10 +1148,14 @@ void NoteGrid::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& whe
 }
 void NoteGrid::resized()
 {
-    auto area = getLocalBounds();
+    const auto plot = roundToInt (plotHeight());
+    pitchBar.setBounds (getWidth() - kScrollBarSize, 0, kScrollBarSize, plot);
 
-    pitchBar.setBounds (area.removeFromRight (kScrollBarSize).withTrimmedBottom (kScrollBarSize));
-    timeBar.setBounds (area.removeFromBottom (kScrollBarSize).withTrimmedLeft (roundToInt (kRulerWidth)));
+    // The scroll bar of the time takes what the texts of the foot leave it.
+    const auto widthOf = [] (const String& text) { return text.isEmpty() ? 0 : roundToInt (GlyphArrangement::getStringWidth (sobre::mono (12.0f), text)) + 14; };
+    const auto left = 14 + jmin (widthOf (footLeft), getWidth() * 2 / 5) + 12;
+    const auto right = 16 + jmin (widthOf (footRight), getWidth() * 2 / 5) + 12;
+    timeBar.setBounds (left, plot + ((int) kFootHeight - kScrollBarSize) / 2, jmax (40, getWidth() - left - right), kScrollBarSize);
 
     repaint();
 }

@@ -14,8 +14,7 @@ using namespace juce;
 
 /** Draws the take as notes over a pitch grid, and lets the user move them.
 
-    The sung pitch curve is drawn underneath the notes rather than replaced by
-    them: the whole difficulty of tuning a vocal is seeing where a note actually
+    The sung pitch curve is drawn over the notes rather than replaced by them: the whole difficulty of tuning a vocal is seeing where a note actually
     sits against where it is being pulled, and a row of rectangles alone hides
     exactly that.
 */
@@ -87,6 +86,10 @@ public:
 
     void setStatus (String newStatus, float newProgress);
 
+    /** Written in the foot, either side of the scroll bar: how many notes,
+        and what playback is doing. */
+    void setFoot (const String& left, const String& right);
+
     /** Where the host's transport is, in take samples. While it is running the
         view pages along so the line never leaves it. */
     void setPlayhead (int64_t sample, bool visible, bool playing);
@@ -109,7 +112,14 @@ private:
     float centsToY (float cents) const;
     float yToCents (float y) const;
 
+    /** The height of the note area, the foot left out. */
+    float plotHeight() const;
+    float noteHeight() const;
+
     void drawGrid (Graphics&);
+    void drawKeyboard (Graphics&);
+    void drawFoot (Graphics&);
+    void drawOutline (Graphics&, const pb::Note&, Rectangle<float> blob, Colour);
     void drawPitchCurve (Graphics&);
     void drawNotes (Graphics&);
     void drawToolReadout (Graphics&);
@@ -142,7 +152,7 @@ private:
     bool lassoing = false;
     Point<float> lassoStart, lassoEnd;
 
-    String status;
+    String status, footLeft, footRight;
     float progress = 0.0f;
 
     int64_t playhead = 0;

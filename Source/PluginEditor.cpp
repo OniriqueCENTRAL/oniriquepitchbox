@@ -30,11 +30,10 @@ namespace
         return {};
     }
 
-    constexpr int kBarUnits = 1200;   // the width the bar is drawn for at 100 %
-    constexpr int kToolsHeight = 40;
-    constexpr int kToolbarHeight = 40;
-
-    int barHeight() { return nuit::Bar::heightFor (kBarUnits); }
+    constexpr int kBarUnits = 1200;                                    // the width the bar is drawn for at 100 %
+    constexpr float kSheetWidth = 1200.0f, kSheetHeight = 640.0f;      // the least the drawing needs at 100 %
+    constexpr float kLargest = 1.25f;
+    constexpr float kSide = 212.0f, kGridTop = 108.0f;
 
     Image sigilImage()
     {
@@ -60,7 +59,7 @@ PitchBoxEditor::PitchBoxEditor (PitchBoxProcessor& p)
         selectionChanged();
     };
 
-    rootBox.addSectionHeading ("KEY");
+    rootBox.addSectionHeading ("Key");
 
     for (int i = 0; i < 12; ++i)
         rootBox.addItem (pb::noteName (i), i + 1);
@@ -75,7 +74,7 @@ PitchBoxEditor::PitchBoxEditor (PitchBoxProcessor& p)
     };
     addAndMakeVisible (rootBox);
 
-    scaleBox.addSectionHeading ("SCALE");
+    scaleBox.addSectionHeading ("Scale");
 
     for (int i = 0; i < (int) pb::ScaleType::numTypes; ++i)
         if ((pb::ScaleType) i != pb::ScaleType::custom)
@@ -91,36 +90,42 @@ PitchBoxEditor::PitchBoxEditor (PitchBoxProcessor& p)
     };
     addAndMakeVisible (scaleBox);
 
-    auto setUpKnob = [this] (Slider& s, Label& l, Label& readout, const String& name,
-                             double min, double max, double value,
-                             const String& low, const String& high)
+    auto setUpKnob = [this] (Knob& knob, double min, double max, double value,
+                             std::function<String (double)> toText, std::function<double (const String&)> fromText)
     {
-        s.setSliderStyle (Slider::RotaryVerticalDrag);
-        s.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
+        auto& s = knob.slider;
         s.setRange (min, max, 0.001);
         s.setValue (value, dontSendNotification);
 
         // Double click puts a knob back where it started.
         s.setDoubleClickReturnValue (true, value);
 
-        s.getProperties().set ("low", low);
-        s.getProperties().set ("high", high);
+        s.textFromValueFunction = std::move (toText);
+        s.valueFromTextFunction = std::move (fromText);
         s.onDragStart = [this] { beginEdit(); };
-        addAndMakeVisible (s);
 
-        l.setText (name, dontSendNotification);
-        l.setJustificationType (Justification::centred);
-        l.setColour (Label::textColourId, mist);
-        addAndMakeVisible (l);
+        // A value typed in is a step of its own for UNDO.
+        knob.value.onTextChange = [this, &knob]
+        {
+            beginEdit();
+            knob.slider.setValue (knob.slider.getValueFromText (knob.value.getText()), sendNotificationSync);
+            knob.updateText();
+        };
 
-        readout.getProperties().set ("pill", true);
-        readout.setInterceptsMouseClicks (false, false);
-        addAndMakeVisible (readout);
+        addAndMakeVisible (knob);
     };
 
-    setUpKnob (amountSlider, amountLabel, amountValue, "AMOUNT", 0.0, 1.0, 0.0, "0", "100");
-    setUpKnob (transitionSlider, transitionLabel, transitionValue, "SPEED", 0.0, 0.25, 0.035, "0", "250");
-    setUpKnob (formantSlider, formantLabel, formantValue, "FORMANT", 0.7, 1.4, 1.0, "0.7", "1.4");
+    setUpKnob (amountKnob, 0.0, 1.0, 0.0,
+               [] (double v) { return String (roundToInt (v * 100.0)) + " %"; },
+               [] (const String& t) { return t.getDoubleValue() / 100.0; });
+    setUpKnob (transitionKnob, 0.0, 0.25, 0.035,
+               [] (double v) { return String (roundToInt (v * 1000.0)) + " ms"; },
+               [] (const String& t) { return t.getDoubleValue() / 1000.0; });
+    setUpKnob (formantKnob, 0.7, 1.4, 1.0,
+               [] (double v) { return String (v, 2); },
+               [] (const String& t) { return t.getDoubleValue(); });
+    // Unchanged is 1, which is not the middle of the dial.
+    formantSlider.getProperties().set ("origin", formantSlider.valueToProportionOfLength (1.0));
     updateValueReadouts();
 
     amountSlider.onValueChange = [this]
@@ -148,15 +153,15 @@ PitchBoxEditor::PitchBoxEditor (PitchBoxProcessor& p)
     };
 
     // The tools of the note editor. Each one is a segment of the row over
-    // the grid, its star lit while it is the one in hand.
+    // the grid, lit while it is the one in hand.
     for (const auto& [tool, name] : std::initializer_list<std::pair<NoteGrid::Tool, const char*>> {
-             { NoteGrid::Tool::select, "SELECT" },
-             { NoteGrid::Tool::modulation, "MODULATION" },
-             { NoteGrid::Tool::correction, "CORRECTION" },
-             { NoteGrid::Tool::volume, "VOLUME" },
-             { NoteGrid::Tool::bypass, "BYPASS" } })
+             { NoteGrid::Tool::select, "Select" },
+             { NoteGrid::Tool::modulation, "Modulation" },
+             { NoteGrid::Tool::correction, "Correction" },
+             { NoteGrid::Tool::volume, "Volume" },
+             { NoteGrid::Tool::bypass, "Bypass" } })
     {
-        auto button = std::make_unique<nuit::Segment> (name, true);
+        auto button = std::make_unique<nuit::Segment> (name);
         button->onClick = [this, t = tool] { selectTool (t); };
         addAndMakeVisible (*button);
         tools.push_back ({ tool, std::move (button) });
@@ -206,11 +211,10 @@ PitchBoxEditor::PitchBoxEditor (PitchBoxProcessor& p)
     addAndMakeVisible (midiButton);
 
     // The level of the selected notes.
-    volumeSlider.setSliderStyle (Slider::LinearHorizontal);
-    volumeSlider.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
     volumeSlider.setRange (-24.0, 12.0, 0.1);
     volumeSlider.setValue (0.0, dontSendNotification);
     volumeSlider.setDoubleClickReturnValue (true, 0.0);
+    volumeSlider.textFromValueFunction = [] (double v) { return (v > 0.04 ? "+" : "") + String (v, 1) + " dB"; };
     volumeSlider.onDragStart = [this] { beginEdit(); };
     volumeSlider.onValueChange = [this]
     {
@@ -234,23 +238,11 @@ PitchBoxEditor::PitchBoxEditor (PitchBoxProcessor& p)
         pushEdits();
         grid.repaint();
     };
-    addAndMakeVisible (volumeSlider);
-
-    volumeLabel.setText ("VOLUME", dontSendNotification);
-    volumeLabel.setJustificationType (Justification::centredRight);
-    volumeLabel.setColour (Label::textColourId, mist);
-    addAndMakeVisible (volumeLabel);
-
-    volumeValue.getProperties().set ("pill", true);
-    volumeValue.setInterceptsMouseClicks (false, false);
-    addAndMakeVisible (volumeValue);
-
     // The fine pitch of the selected notes, in cents around their semitone.
-    centsSlider.setSliderStyle (Slider::LinearHorizontal);
-    centsSlider.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
     centsSlider.setRange (-50.0, 50.0, 1.0);
     centsSlider.setValue (0.0, dontSendNotification);
     centsSlider.setDoubleClickReturnValue (true, 0.0);
+    centsSlider.textFromValueFunction = [] (double v) { const auto ct = roundToInt (v); return (ct > 0 ? "+" : "") + String (ct) + " ct"; };
     centsSlider.onDragStart = [this] { beginEdit(); };
     centsSlider.onValueChange = [this]
     {
@@ -290,36 +282,24 @@ PitchBoxEditor::PitchBoxEditor (PitchBoxProcessor& p)
         updateInspector();
         grid.repaint();
     };
-    addAndMakeVisible (centsSlider);
-
-    centsLabel.setText ("CENTS", dontSendNotification);
-    centsLabel.setJustificationType (Justification::centredRight);
-    centsLabel.setColour (Label::textColourId, mist);
-    addAndMakeVisible (centsLabel);
-
-    centsValue.getProperties().set ("pill", true);
-    centsValue.setInterceptsMouseClicks (false, false);
-    addAndMakeVisible (centsValue);
-
-    inspector.setJustificationType (Justification::centredRight);
-    inspector.setColour (Label::textColourId, Colour (0xffe9c9cc));
-    inspector.setInterceptsMouseClicks (false, false);
-    addAndMakeVisible (inspector);
+    addChildComponent (card);
 
     // What each control is, for the pointer that rests on it. The name and the
     // readout of a knob are part of the knob.
     describe ({ &rootBox }, "Tonalité : la note sur laquelle la gamme est construite.");
     describe ({ &scaleBox }, "Gamme : les notes vers lesquelles la correction attire la voix.");
     describe ({ &detectKeyButton }, "Détecter : règle la tonalité et la gamme sur celles trouvées dans la prise.");
-    describe ({ &amountSlider, &amountLabel, &amountValue },
+    describe ({ &amountKnob },
               "Amount : à quel point les notes non retouchées sont ramenées sur la gamme. Double-clic pour remettre à zéro.");
-    describe ({ &transitionSlider, &transitionLabel, &transitionValue },
+    describe ({ &transitionKnob },
               "Speed : le temps que met la hauteur à glisser d'une note à la suivante. À 0, le saut est franc.");
-    describe ({ &formantSlider, &formantLabel, &formantValue },
+    describe ({ &formantKnob },
               "Formant : change la couleur de la voix sans toucher à sa hauteur.");
-    describe ({ &volumeSlider, &volumeLabel, &volumeValue },
+    // The card first: what it holds lies over it, and says more.
+    describe ({ &card }, "La note sélectionnée : ce qui a été chanté, son écart en cents, sa destination et sa durée.");
+    describe ({ &volumeSlider },
               "Volume des notes sélectionnées, en dB. Double-clic pour remettre à zéro.");
-    describe ({ &centsSlider, &centsLabel, &centsValue },
+    describe ({ &centsSlider },
               "Cents : accorde finement les notes sélectionnées, de -50 à +50 cents autour de leur demi-ton. Double-clic pour les remettre juste.");
     describe ({ &undoButton }, "Annuler la dernière modification.");
     describe ({ &redoButton }, "Rétablir la modification annulée.");
@@ -331,9 +311,6 @@ PitchBoxEditor::PitchBoxEditor (PitchBoxProcessor& p)
     describe ({ &playButton }, "Lire la prise depuis ce point, sans passer par le DAW.");
     describe ({ &loopButton }, "Boucle : tourne sur les notes sélectionnées, ou sur toute la prise.");
     describe ({ &midiButton }, "Export MIDI : enregistre les notes, telles qu'elles sonneront, dans un fichier MIDI.");
-    describe ({ &inspector },
-              "La note sélectionnée : ce qui a été chanté, son écart en cents, sa destination et sa durée.");
-
     const char* toolTexts[] = {
         "Sélection : clic sur une note pour la choisir, cadre sur la grille pour en prendre plusieurs ; glisser une note la monte ou la descend sur la gamme (Alt : librement). Double-clic : la note sort de la correction.",
         "Modulation : glisser une note vers le haut ou le bas règle ce qu'elle garde de son vibrato, de ses attaques et de ses dérives, de 0 % (un trait droit) à 200 % (exagéré). Le trait se redessine pendant qu'on glisse. Maj : plus fin, double-clic : 100 %.",
@@ -364,7 +341,7 @@ PitchBoxEditor::PitchBoxEditor (PitchBoxProcessor& p)
     // not be stopped short and left with a bare band beside it.
     setResizeLimits (900, 500, 8000, 4000);
     // taille d'ouverture : la règle commune des plugins ONIRIQUE (ui/OniriqueWindowSize.h)
-    const auto opening = onirique::window::openingSize ({}, "ONIRIQUE PITCHBOX", { 1200, 770 }, { 900, 500 }, { 8000, 4000 });
+    const auto opening = onirique::window::openingSize ({}, "ONIRIQUE PITCHBOX", { 1200, 736 }, { 900, 500 }, { 8000, 4000 });
     setSize (opening.x, opening.y);
 
     // The bar goes in last but for the licence: the panels it opens lie over
@@ -376,6 +353,7 @@ PitchBoxEditor::PitchBoxEditor (PitchBoxProcessor& p)
     // The licence pill and the activation page, over everything else.
     licenseOverlay = std::make_unique<license::Overlay> ("ONIRIQUE PITCHBOX", processor.license);
     addAndMakeVisible (*licenseOverlay);
+    bar.setLicenceAction ([this] { licenseOverlay->openPage(); });
     resized();
 
     startTimerHz (30);
@@ -609,13 +587,6 @@ void PitchBoxEditor::selectionChanged()
     const auto selection = grid.getSelection();
     const auto usable = ! selection.empty();
 
-    for (auto* c : std::initializer_list<Component*> { &volumeSlider, &volumeLabel, &volumeValue,
-                                                       &centsSlider, &centsLabel, &centsValue })
-    {
-        c->setEnabled (usable);
-        c->setAlpha (usable ? 1.0f : 0.4f);
-    }
-
     volumeSlider.setValue (usable && (size_t) selection.front() < edits.notes.size()
                                ? edits.notes[(size_t) selection.front()].gainDb
                                : 0.0f,
@@ -623,6 +594,7 @@ void PitchBoxEditor::selectionChanged()
 
     takeCentsBases();
     updateInspector();
+    placeCard();
 }
 
 void PitchBoxEditor::takeCentsBases()
@@ -667,7 +639,7 @@ void PitchBoxEditor::updateHoverTip()
 
     if (here)
         for (const auto& d : described)
-            if (d.component->isVisible() && d.component->getBounds().contains (at))
+            if (d.component->isShowing() && getLocalArea (d.component, d.component->getLocalBounds()).contains (at))
                 over = &d;
 
     // Onto another control, or off them all: the description goes, and the
@@ -726,18 +698,22 @@ void PitchBoxEditor::updateInspector()
         text << keyName (n.centsDetected) << " " << (off >= 0 ? "+" : "") << off << " ct";
 
         if (n.bypassed)
-            text << "   left alone";
+            text << "  left alone";
         else
-            text << "   to " << keyName (n.resultCents());
+            text << "  to " << keyName (n.resultCents());
 
-        text << "   " << String ((double) (n.endSample - n.startSample) / analysis->sampleRate, 2) << " s";
+        text << "  " << String ((double) (n.endSample - n.startSample) / analysis->sampleRate, 2) << " s";
     }
     else if (selection.size() > 1)
     {
         text << (int) selection.size() << " notes selected";
     }
 
-    inspector.setText (text, dontSendNotification);
+    if (card.text != text)
+    {
+        card.text = text;
+        card.repaint();
+    }
 }
 
 void PitchBoxEditor::auditionNote (int index, int64_t position)
@@ -947,7 +923,10 @@ void PitchBoxEditor::showStatus (const String& headerText, const String& gridTex
     if (headerText != status)
     {
         status = headerText;
-        repaint (statusArea);
+
+        // How many notes at the left of the foot, the rest at its right.
+        const auto dot = String (CharPointer_UTF8 ("  \xc2\xb7  "));
+        grid.setFoot (status.upToFirstOccurrenceOf (dot, false, false), status.fromFirstOccurrenceOf (dot, false, false));
     }
 
     if (gridText != gridStatus || ! approximatelyEqual (newGridProgress, gridProgress))
@@ -966,8 +945,8 @@ void PitchBoxEditor::updateTransferStatus()
     using State = TransferSession::State;
 
     transferButton.setToggleState (state != State::idle, dontSendNotification);
-    transferButton.setButtonText (state == State::idle ? "TRANSFER"
-                                                       : state == State::armed ? "CANCEL" : "STOP");
+    transferButton.setButtonText (state == State::idle ? "Transfer"
+                                                       : state == State::armed ? "Cancel" : "Stop");
 
     if (state == State::armed)
     {
@@ -978,14 +957,14 @@ void PitchBoxEditor::updateTransferStatus()
 
     if (state == State::recording || state == State::finishing)
     {
-        const auto text = "RECORDING  " + String (session.getRecordedSeconds(), 1) + " s";
+        const auto text = "Recording  " + String (session.getRecordedSeconds(), 1) + " s";
         showStatus (text, text, 0.0f);
         return;
     }
 
     if (session.isImporting())
     {
-        const String text ("IMPORTING");
+        const String text ("Importing");
         showStatus (text, text, 0.0f);
         return;
     }
@@ -993,7 +972,7 @@ void PitchBoxEditor::updateTransferStatus()
     if (session.isAnalysing())
     {
         const auto p = session.getAnalysisProgress();
-        const auto text = "ANALYSING  " + String (roundToInt (p * 100.0f)) + "%";
+        const auto text = "Analysing  " + String (roundToInt (p * 100.0f)) + "%";
         showStatus (text, text, p);
         return;
     }
@@ -1017,7 +996,7 @@ void PitchBoxEditor::updateTransferStatus()
         if (! session.isPlaced())
         {
             showStatus (session.placingFailed()
-                            ? "This file does not match what the track plays. Use TRANSFER instead."
+                            ? "This file does not match what the track plays. Use Transfer instead."
                             : "Play the vocal for a second so the file can be lined up with the track.",
                         {}, 1.0f);
             return;
@@ -1035,7 +1014,7 @@ void PitchBoxEditor::updateTransferStatus()
     }
 
     const String text (session.importFailed() ? "That file could not be read. Drop a WAV, AIFF, FLAC, OGG or MP3."
-                                              : "Drop the vocal's file here, or click TRANSFER and play the passage.");
+                                              : "Drop the vocal's file here, or click Transfer and play the passage.");
     showStatus (text, text, 0.0f);
 }
 
@@ -1080,17 +1059,9 @@ void PitchBoxEditor::analysisProgressed (PitchBoxAudioSource* source, float frac
 
 void PitchBoxEditor::updateValueReadouts()
 {
-    const auto db = volumeSlider.getValue();
-    volumeValue.setText ((db > 0.0 ? "+" : "") + String (db, 1) + " dB", dontSendNotification);
-
-    const auto ct = roundToInt (centsSlider.getValue());
-    centsValue.setText ((ct > 0 ? "+" : "") + String (ct) + " ct", dontSendNotification);
-
-    auto percent = [] (double v) { return String (roundToInt (v * 100.0)) + " %"; };
-
-    amountValue.setText (percent (amountSlider.getValue()), dontSendNotification);
-    transitionValue.setText (String (roundToInt (transitionSlider.getValue() * 1000.0)) + " ms", dontSendNotification);
-    formantValue.setText (String (formantSlider.getValue(), 2), dontSendNotification);
+    for (auto* knob : { &amountKnob, &transitionKnob, &formantKnob })
+        if (! knob->value.isBeingEdited())
+            knob->updateText();
 }
 
 void PitchBoxEditor::playLocally()
@@ -1346,14 +1317,13 @@ void PitchBoxEditor::timerCallback()
     {
         // les menus, champs et boutons reprennent la nouvelle couleur tout de suite
         if (auto* lf = dynamic_cast<onirique::theme::OniriqueLookAndFeel*> (&getLookAndFeel())) { lf->applyColours(); sendLookAndFeelChange(); }
-        daBackdrop = {};
-        daBackdrop = {};
         std::function<void (juce::Component&)> all = [&all] (juce::Component& k) { k.repaint(); for (auto* ch : k.getChildren()) all (*ch); };
         all (*this);
     }
     updatePlayhead();
     updateValueReadouts();
     updateInspector();
+    placeCard();
     updateHoverTip();
 
     followParameters();
@@ -1384,7 +1354,7 @@ void PitchBoxEditor::timerCallback()
     if (currentSource->analysisInProgress)
     {
         const auto p = currentSource->analysisProgress.load();
-        grid.setStatus ("ANALYSING  " + String (roundToInt (p * 100.0f)) + "%", p);
+        grid.setStatus ("Analysing  " + String (roundToInt (p * 100.0f)) + "%", p);
     }
 
     // The host may have changed the selection, or the user may have edited the
@@ -1399,49 +1369,109 @@ void PitchBoxEditor::timerCallback()
 }
 
 //==============================================================================
+sobre::Sheet PitchBoxEditor::sheet()
+{
+    sobre::Sheet s (*this, kSheetWidth, kSheetHeight);
+
+    if (s.scale > kLargest)
+    {
+        s.scale = kLargest;
+        s.width = (float) getWidth() / kLargest;
+        s.height = (float) getHeight() / kLargest;
+    }
+
+    return s;
+}
+
 void PitchBoxEditor::paint (Graphics& g)
 {
-    if (daBackdrop.getWidth() != getWidth() || daBackdrop.getHeight() != getHeight())
-        daBackdrop = onirique::da::backdrop (getWidth(), getHeight(), (float) getWidth() / 1100.0f);
-    g.drawImageAt (daBackdrop, 0, 0);
+    sobre::backdrop (g, getLocalBounds().toFloat());
 
-    // Side panel ground.
-    auto side = getLocalBounds().withTop (barHeight()).removeFromLeft (178);
-    g.setColour (deep.withAlpha (0.55f));   // verre sombre : le fond de VOCALBOX passe au travers
-    g.fillRect (side);
-    g.setColour (line);
-    g.drawVerticalLine (side.getRight(), (float) side.getY(), (float) side.getBottom());
+    const auto s = sheet();
+    Graphics::ScopedSaveState state (g);
+    g.addTransform (s.transform());
 
-    // The two strips above the grid: the tools, then what the selected notes are set to.
-    const auto strips = getLocalBounds().withTop (barHeight()).withTrimmedLeft (179).removeFromTop (kToolsHeight + kToolbarHeight);
-    g.setColour (deep.withAlpha (0.7f));
-    g.fillRect (strips);
-    g.setColour (line);
-    g.drawHorizontalLine (strips.getY() + kToolsHeight - 1, (float) strips.getX(), (float) strips.getRight());
-    g.drawHorizontalLine (strips.getBottom() - 1, (float) strips.getX(), (float) strips.getRight());
+    sobre::vline (g, kSide - 0.5f, 52.0f, s.height);
+    sobre::hline (g, kSide, s.width, kGridTop - 0.5f);
 
-    nuit::drawWell (g, toolWell.toFloat());
+    const auto above = [&g] (const Component& c, const char* name)
+    {
+        sobre::write (g, name, (float) c.getX(), (float) c.getY() - 8.0f, sobre::text (12.0f), sobre::dim, Justification::left);
+    };
 
-    // What the take is and what playback is doing, at the end of the tools.
-    g.setColour (Colour (0xffe9c9cc));
-    g.setFont (monoFont (11.0f));
-    g.drawText (status, statusArea, Justification::centredRight, true);
+    above (rootBox, "Key");
+    above (scaleBox, "Scale");
+    sobre::box (g, toolWell);
 }
+
+void PitchBoxEditor::NoteCard::paint (Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat();
+
+    g.setColour (Colour (0xff1b181b));
+    g.fillRoundedRectangle (r, 8.0f);
+    g.setColour (Colour (0xff3d373b));
+    g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
+
+    sobre::write (g, text, 12.0f, 21.0f, sobre::mono (12.0f), sobre::ink, Justification::left);
+    sobre::write (g, "Cents", 12.0f, 50.0f, sobre::text (12.0f), sobre::dim, Justification::left);
+    sobre::write (g, "Volume", (float) volume.getX() - 8.0f, 50.0f, sobre::text (12.0f), sobre::dim, Justification::right);
+}
+
+void PitchBoxEditor::NoteCard::resized()
+{
+    if (cents.getParentComponent() == nullptr)
+    {
+        addAndMakeVisible (cents);
+        addAndMakeVisible (volume);
+    }
+
+    cents.setBounds (50, 33, 66, 26);
+    volume.setBounds (getWidth() - 12 - 76, 33, 76, 26);
+}
+
+/** Under the chosen notes, or over them when there is no room below. */
+void PitchBoxEditor::placeCard()
+{
+    const auto selection = grid.getSelection();
+    const auto open = Rectangle<float> (64.0f, 0.0f, (float) grid.getWidth() - 64.0f - 14.0f, (float) grid.getHeight() - 56.0f);
+    Rectangle<float> notes;
+
+    for (const auto index : selection)
+        if (const auto seen = grid.getNoteBounds (index).getIntersection (open); ! seen.isEmpty())
+            notes = notes.isEmpty() ? seen : notes.getUnion (seen);
+
+    const auto holding = grid.isMouseButtonDown();
+    card.setVisible (! notes.isEmpty() && ! holding);
+
+    if (! card.isVisible())
+        return;
+
+    constexpr float w = 276.0f, h = 70.0f;
+    auto at = Rectangle<float> (notes.getX(), notes.getBottom() + 10.0f, w, h);
+
+    if (at.getBottom() > open.getBottom() - 4.0f)
+        at.setY (notes.getY() - 10.0f - h);
+
+    at = at.constrainedWithin (open.reduced (4.0f));
+    sheet().put (card, (float) grid.getX() + at.getX(), (float) grid.getY() + at.getY(), w, h);
+}
+
 void PitchBoxEditor::paintOverChildren (Graphics& g)
 {
     if (! fileHovering)
         return;
 
-    const auto area = getLocalBounds().withTrimmedTop (barHeight()).toFloat().reduced (10.0f);
+    const auto area = getLocalBounds().toFloat().withTrimmedTop (52.0f * sheet().scale).reduced (10.0f);
 
-    g.setColour (night.withAlpha (0.78f));
+    g.setColour (sobre::ground.withAlpha (0.86f));
     g.fillRoundedRectangle (area, 14.0f);
-    g.setColour (emberLit);
+    g.setColour (sobre::accent());
     g.drawRoundedRectangle (area, 14.0f, 2.0f);
 
     g.setColour (Colours::white);
-    g.setFont (capsFont (18.0f));
-    g.drawText ("DROP TO IMPORT THE VOCAL", area, Justification::centred, false);
+    g.setFont (sobre::text (18.0f));
+    g.drawText ("Drop to import the vocal", area, Justification::centred, false);
 }
 
 bool PitchBoxEditor::isInterestedInFileDrag (const StringArray& files)
@@ -1473,129 +1503,77 @@ void PitchBoxEditor::filesDropped (const StringArray& files, int, int)
 
 void PitchBoxEditor::resized()
 {
-    if (themeButton.getParentComponent() == nullptr) addAndMakeVisible (themeButton);
-    themeButton.setBounds (getWidth() - 50, 12, 38, 26);
-    auto bounds = getLocalBounds();
+    const auto s = sheet();
 
-    // The bar keeps its height and takes the whole width; the licence badge
-    // has its place in it, beside the menu.
-    bar.setUnitsWidth (getWidth());
+    // The bar takes the whole width; the licence badge has its place in it,
+    // beside the menu.
     bar.setPillWidth (licenseOverlay != nullptr ? licenseOverlay->pillWidth() : 0);
-    bar.place (1.0f, getLocalBounds());
+    bar.place (s.scale, getLocalBounds());
 
     if (licenseOverlay != nullptr)
-        licenseOverlay->fit (getLocalBounds(), 1.0f, bar.getPillArea(), Justification::centredRight);
+        licenseOverlay->fit (getLocalBounds(), s.scale, bar.getPillArea(), Justification::centredRight);
 
-    bounds.removeFromTop (barHeight());
+    // The side. Without ARA the take comes in first: Transfer heads it.
+    auto y = s.height >= 700.0f ? 74.0f : 66.0f;
 
-    auto side = bounds.removeFromLeft (178).reduced (14, 16);
-
-    side.removeFromTop (4);
-
-    // Without ARA the take comes in first: TRANSFER heads the panel.
     if (transferMode)
     {
-        transferButton.setBounds (side.removeFromTop (30));
-        side.removeFromTop (14);
+        s.put (transferButton, 18.0f, y, 176.0f, 30.0f);
+        y += 66.0f;
+    }
+    else
+    {
+        y += 12.0f;
     }
 
-    rootBox.setBounds (side.removeFromTop (30));
-    side.removeFromTop (8);
-    scaleBox.setBounds (side.removeFromTop (30));
-    side.removeFromTop (8);
-    detectKeyButton.setBounds (side.removeFromTop (30));
-    side.removeFromTop (14);
+    s.put (rootBox, 18.0f, y, 176.0f, 30.0f);
+    s.put (scaleBox, 18.0f, y + 60.0f, 176.0f, 30.0f);
+    s.put (detectKeyButton, 18.0f, y + 102.0f, 176.0f, 30.0f);
+    y += 132.0f;
 
-    // Three knobs share whatever height is left, so the panel still fits at the
-    // smallest window size. Each is a name, the dial, and its readout.
-    const auto knobHeight = jlimit (62, 132, side.getHeight() / 3 - 6);
+    // Three knobs share whatever height is left.
+    const auto each = jmin (156.0f, (s.height - y - 6.0f) / 3.0f);
+    const auto radius = jlimit (20.0f, 30.0f, (each - 46.0f) / 2.76f);
+    const auto middle = each * 0.5f + radius * 0.08f + 2.0f;
 
-    // In a low window there is no room for the readouts under the dials; the
-    // dials stay, and the value is still there in the description.
-    const auto showReadouts = knobHeight >= 100;
+    amountKnob.place (s, kSide * 0.5f, y + middle, radius);
+    transitionKnob.place (s, kSide * 0.5f, y + each + middle, radius);
+    formantKnob.place (s, kSide * 0.5f, y + 2.0f * each + middle, radius);
 
-    auto knob = [&side, knobHeight, showReadouts] (Slider& s, Label& l, Label& readout)
-    {
-        auto area = side.removeFromTop (knobHeight);
-        l.setBounds (area.removeFromTop (16));
-
-        readout.setVisible (showReadouts);
-
-        if (showReadouts)
-            readout.setBounds (area.removeFromBottom (22).withSizeKeepingCentre (96, 22));
-
-        s.setBounds (area.reduced (14, 0));
-        side.removeFromTop (6);
-    };
-
-    knob (amountSlider, amountLabel, amountValue);
-    knob (transitionSlider, transitionLabel, transitionValue);
-    knob (formantSlider, formantLabel, formantValue);
-
-    // The tools, then undo, redo and reset, then the status.
-    auto toolRow = bounds.removeFromTop (kToolsHeight).reduced (10, 5);
-    {
-        int total = 4 + 2 * ((int) tools.size() - 1);
-
-        for (const auto& choice : tools)
-            total += choice.button->preferredWidth();
-
-        toolWell = toolRow.removeFromLeft (total);
-        auto inner = toolWell.reduced (2);
-
-        for (auto& choice : tools)
-        {
-            choice.button->setBounds (inner.removeFromLeft (choice.button->preferredWidth()));
-            inner.removeFromLeft (2);
-        }
-    }
-
-    toolRow.removeFromLeft (12);
-
-    for (auto* b : { &undoButton, &redoButton, &resetButton })
-    {
-        b->setBounds (toolRow.removeFromLeft (74));
-        toolRow.removeFromLeft (6);
-    }
-
-    statusArea = toolRow.withTrimmedLeft (8);
-
-    auto strip = bounds.removeFromTop (kToolbarHeight).reduced (10, 5);
+    // Over the grid: the plugin's own transport, the tools, then undo, redo
+    // and reset, and the MIDI at the end.
+    constexpr float top = 64.0f;
+    auto x = kSide + 14.0f;
 
     if (transferMode)
     {
         for (auto* b : std::initializer_list<Component*> { &stopButton, &playButton, &loopButton })
         {
-            b->setBounds (strip.removeFromLeft (strip.getHeight()));
-            strip.removeFromLeft (6);
+            s.put (*b, x, top, 30.0f, 30.0f);
+            x += 34.0f;
         }
 
-        strip.removeFromLeft (8);
+        x += 12.0f;
     }
 
-    midiButton.setBounds (strip.removeFromLeft (126));
-    strip.removeFromLeft (10);
+    toolWell = { x, top, 430.0f, 30.0f };
+    const auto width = (toolWell.getWidth() - 4.0f) / (float) tools.size();
 
-    // Volume and cents share the room left, so both still fit in the
-    // narrowest window; the sliders give way first.
-    const auto sliderWidth = jlimit (60, 120, (strip.getWidth() - (66 + 6 + 8 + 74) - (12 + 54 + 6 + 8 + 66) - 160) / 2);
+    for (size_t i = 0; i < tools.size(); ++i)
+        s.put (*tools[i].button, toolWell.getX() + 2.0f + width * (float) i, top + 2.0f, width, 26.0f);
 
-    volumeLabel.setBounds (strip.removeFromLeft (66));
-    strip.removeFromLeft (6);
-    volumeSlider.setBounds (strip.removeFromLeft (sliderWidth));
-    strip.removeFromLeft (8);
-    volumeValue.setBounds (strip.removeFromLeft (74).withSizeKeepingCentre (74, 22));
+    x = toolWell.getRight() + 16.0f;
 
-    strip.removeFromLeft (12);
-    centsLabel.setBounds (strip.removeFromLeft (54));
-    strip.removeFromLeft (6);
-    centsSlider.setBounds (strip.removeFromLeft (sliderWidth));
-    strip.removeFromLeft (8);
-    centsValue.setBounds (strip.removeFromLeft (66).withSizeKeepingCentre (66, 22));
+    for (auto* b : { &undoButton, &redoButton, &resetButton })
+    {
+        s.put (*b, x, top, 56.0f, 30.0f);
+        x += 60.0f;
+    }
 
-    inspector.setBounds (strip.withTrimmedLeft (10));
+    s.put (midiButton, s.width - 104.0f, top, 88.0f, 30.0f);
+    s.put (grid, kSide, kGridTop, s.width - kSide, s.height - kGridTop);
 
-    grid.setBounds (bounds);
+    placeCard();
 }
 
 } // namespace onirique

@@ -1,6 +1,7 @@
 // Onirique PitchBox — shared look, matching the Onirique identity
 #pragma once
 #include "../../License/OniriqueTheme.h"
+#include "OniriqueSobre.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -17,37 +18,16 @@ inline const Colour& deep2   = onirique::look::deepTint2;
 inline const Colour& blood   = onirique::look::emberDeep;
 inline const Colour& ember   = onirique::look::emberBar;
 inline const Colour& emberLit = onirique::look::emberLit;
-inline const Colour mist    { 0xfff6eeee };
+inline const Colour mist    { 0xfff3eeee };
 inline const Colour bone    { 0xffffecee };
-inline const Colour haze    { 0xffa88f92 };
-inline const Colour line    { 0x21ffd2d6 };
+inline const Colour haze    { 0xffa89fa1 };
+inline const Colour line    { 0xff232023 };
 
-inline juce::Font displayFont (float height, bool heavy = true)
-{
-    // Named outright: the "default sans-serif" placeholder does not survive
-    // being put in FontOptions, and what comes out the other end is a serif.
-   #if JUCE_WINDOWS
-    const juce::String family ("Segoe UI");
-   #elif JUCE_MAC
-    const juce::String family ("Helvetica Neue");
-   #else
-    const juce::String family ("DejaVu Sans");
-   #endif
-
-    return juce::Font (juce::FontOptions (family, height, heavy ? juce::Font::bold : juce::Font::plain));
-}
-
-/** The wide, heavy capitals used for every control name across the range. */
-inline juce::Font capsFont (float height)
-{
-    return displayFont (height).withExtraKerningFactor (0.14f);
-}
-
-inline juce::Font monoFont (float height)
-{
-    return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), height,
-                                          juce::Font::plain));
-}
+// Hanken Grotesk for words, JetBrains Mono for numbers; the size is that of
+// the body of the type.
+inline juce::Font displayFont (float height, bool = true) { return onirique::sobre::text (height); }
+inline juce::Font capsFont (float height)                 { return onirique::sobre::text (juce::jmax (11.0f, height * 1.1f)); }
+inline juce::Font monoFont (float height)                 { return onirique::sobre::mono (juce::jmax (11.0f, height)); }
 
 /** The ember-arc knob and segmented controls used across the range. */
 class OniriqueLookAndFeel final : public juce::LookAndFeel_V4
@@ -106,7 +86,7 @@ public:
     void drawLabel (juce::Graphics&, juce::Label&) override;
 };
 
-/** The round buttons of the plugin's own transport: stop, play, loop. */
+/** The buttons of the plugin's own transport: stop, play, loop. */
 class TransportButton final : public juce::Button
 {
 public:
